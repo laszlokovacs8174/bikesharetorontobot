@@ -28,6 +28,7 @@ python3 -m bikesharetorontobot
 - [requests](https://pypi.org/project/requests/) — HTTP downloads
 - [openpyxl](https://pypi.org/project/openpyxl/) — XLSX parsing (2014–2016 ridership data)
 - [folium](https://pypi.org/project/folium/) — interactive map visualisation
+- [pyngrok](https://pypi.org/project/pyngrok/) — *(optional)* public URL tunnel for mobile access from anywhere
 
 ## Usage
 
@@ -48,11 +49,32 @@ coloured by real-time availability and superimposed on Toronto. Three
 toggleable views: looking for a bike, looking for a dock, or looking for an
 e‑bike.
 
+#### Generate and save
+
 ```bash
 python3 -m bikesharetorontobot map
 python3 -m bikesharetorontobot map --no-browser
 python3 -m bikesharetorontobot map -o ~/Desktop/todays_map.html
 ```
+
+#### Serve live — access on your phone
+
+Serve the map via a lightweight HTTP server and open it on your phone:
+
+```bash
+# On the same Wi-Fi network
+python3 -m bikesharetorontobot map serve
+
+# From anywhere (phone on cellular/LTE/5G) via Ngrok tunnel
+# First install: pip install pyngrok
+python3 -m bikesharetorontobot map serve --tunnel
+
+# Custom port
+python3 -m bikesharetorontobot map serve --port 9090
+```
+
+When using `--tunnel`, a public URL like `https://abc123.ngrok-free.app` is
+printed — open that on your phone to see the live map wherever you are.
 
 **Map features**
 
@@ -71,10 +93,13 @@ python3 -m bikesharetorontobot map -o ~/Desktop/todays_map.html
 **Key functions:**
 
 ```python
-from bikesharetorontobot.viz.map_viz import generate_station_map
+from bikesharetorontobot.viz.map_viz import generate_station_map, serve_map
 
 generate_station_map()                                         # auto-named file + open browser
 generate_station_map(output_path="map.html", open_in_browser=False)
+
+serve_map()                                                    # serve on http://0.0.0.0:8080
+serve_map(port=9090, tunnel=True)                              # serve with Ngrok public URL
 ```
 
 ### Live station data (GBFS)
@@ -256,6 +281,8 @@ Bike Share Toronto's GBFS root:
 | Function | Returns | Description |
 |---|---|---|
 | `generate_station_map(output_path, open_in_browser)` | `str` | Generate interactive HTML map with 3 toggleable views |
+| `serve_map(host, port, tunnel)` | `None` | Generate + serve live map via HTTP; set `tunnel=True` for Ngrok public URL |
+| `_build_map_html()` | `tuple[str, dict, str]` | *(internal)* Build HTML, summary dict, and timestamp |
 
 ### `bikesharetorontobot.viz.colours`
 
@@ -275,10 +302,18 @@ Bike Share Toronto's GBFS root:
 
 ### `bikesharetorontobot.cli.map_cli`
 
+| Subcommand | Arguments | Description |
+|---|---|---|
+| *(none)* | `-o, --output`, `--no-browser` | Generate & save HTML map file |
+| `serve` | `--host`, `--port`, `--tunnel` | Serve live map via HTTP (access from phone) |
+
+**`serve` options:**
+
 | Argument | Description |
 |---|---|
-| `-o, --output` | Output HTML file path (default: auto-named in `data/`) |
-| `--no-browser` | Do not open in browser |
+| `--host HOST` | Bind address (default: `0.0.0.0` — all interfaces) |
+| `--port PORT` | Port to listen on (default: `8080`) |
+| `--tunnel` | Create a public Ngrok URL for access from anywhere (requires `pip install pyngrok`) |
 
 ### `bikesharetorontobot.cli.stations_cli`
 

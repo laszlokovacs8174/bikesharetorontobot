@@ -47,6 +47,31 @@ def generate_station_map(
         return ""
 
     print("[INFO] Fetching live station data ...")
+    html, summary, timestamp_str = _build_map_html()
+
+    # ── Save ──────────────────────────────────────────────
+    if output_path is None:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        output_path = str(DATA_DIR / f"bikeshare_map_{ts}.html")
+
+    Path(output_path).write_text(html, encoding="utf-8")
+    print(f"[INFO] Map saved → {output_path}")
+    print(f"[INFO] {summary['total_stations']} stations plotted")
+
+    if open_in_browser:
+        print("[INFO] Opening in browser ...")
+        webbrowser.open(f"file://{Path(output_path).resolve()}")
+
+    return output_path
+
+
+def _build_map_html() -> tuple[str, dict, str]:
+    """
+    Build and return (html_str, summary_dict, timestamp_str).
+    Separated so both generate_station_map() and serve_map()
+    can reuse the same rendering logic.
+    """
     stations = fetch_all_stations()
     summary = fetch_system_summary()
     timestamp_str = datetime.now(ZoneInfo("America/Toronto")).strftime(
@@ -285,20 +310,122 @@ L.control.scale({{ position: 'bottomleft', metric: true, imperial: true }}).addT
 </body>
 </html>"""
 
-    # ── Save ──────────────────────────────────────────────
-    if output_path is None:
-        DATA_DIR.mkdir(parents=True, exist_ok=True)
-        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-        output_path = str(DATA_DIR / f"bikeshare_map_{ts}.html")
+    return html, summary, timestamp_str
 
-    Path(output_path).write_text(html, encoding="utf-8")
-    print(f"[INFO] Map saved → {output_path}")
-    print(f"[INFO] {len(marker_data)} stations plotted")
 
-    if open_in_browser:
-        print("[INFO] Opening in browser ...")
-        webbrowser.open(f"file://{Path(output_path).resolve()}")
+def serve_map(
+    host: str = "0.0.0.0",
+    port: int = 8080,
+    tunnel: bool = False,
+) -> None:
+    """
+    Generate the live map and serve it via a lightweight HTTP server
+    so you can access it from your phone.
 
-    return output_path
+    Parameters
+    ----------
+    host : str
+        Address to bind to. Use "0.0.0.0" to allow connections from any
+        device on your local network (default).
+    port : int
+        Port to listen on (default 8080).
+    tunnel : bool
+        If True, create a public Ngrok URL so you can access the map
+        from anywhere (e.g. your phone on cellular data).
+    """
+    try:
+        import folium  # noqa: F401
+    except ImportError:
+        print("[ERROR] folium is required.  Install it: pip install folium")
+        return
+
+    print("[INFO] Fetching live station data ...")
+    html, summary, timestamp_str = _build_map_html()
+
+    # ── Save a copy to data/ too ──────────────────────────
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    saved_path = DATA_DIR / f"bikeshare_map_{ts}.html"
+    saved_path.write_text(html, encoding="utf-8")
+    print(f"[INFO] Map snapshot saved → {saved_path}")
+
+    # ── Start HTTP server ─────────────────────────────────
+    from http.server import HTTPServer, BaseHTTPRequestHandler
+
+    class MapHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+            self.end_headers()
+            self.wfile.write(html.encode("utf-8"))
+
+        def log_message(self, format, *args):
+            print(f"[HTTP] {self.address_string()} - {format % args}")
+
+    server = HTTPServer((host, port), MapHandler)
+
+    # Determine the local IP to show the user
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.settimeout(0.1)
+        s.connect(("10.254.254.254", 1))
+        local_ip = s.getsockname()[0]
+    except Exception:
+        local_ip = "127.0.0.1"
+    finally:
+        s.close()
+
+    # ── Optional Ngrok tunnel ─────────────────────────────
+    public_url = None
+    if tunnel:
+        try:
+            from pyngrok import ngrok
+            public_url = ngrok.connect(port, "http")
+            print(f"[INFO] Ngrok tunnel opened → {public_url}")
+        except ImportError:
+            print("[WARN] pyngrok not installed. Run: pip install pyngrok")
+            print("[WARN] Falling back to local-only serving.")
+        except Exception as e:
+            print(f"[WARN] Ngrok failed: {e}")
+            print("[WARN] Falling back to local-only serving.")
+
+    print()
+    print("=" * 60)
+    print("  🚲 Bike Share Toronto — Live Map Server")
+    print("=" * 60)
+    print(f"  Local:    http://127.0.0.1:{port}")
+    print(f"  Network:  http://{local_ip}:{port}")
+    if public_url:
+        print(f"  🌐 Public:  {public_url}")
+        print()
+        print("  Open the Public URL on your phone (anywhere —")
+        print("  works over cellular/LTE/5G) to see the live map")
+        print("  while you're out biking!")
+    else:
+        print()
+        print("  Open the Network URL on your phone (same Wi-Fi)")
+        print("  to see the live station map while you're out biking!")
+        print()
+        print("  For access from anywhere, re-run with:")
+        print(f"    python3 -m bikesharetorontobot map serve --tunnel")
+    print()
+    print("  Press Ctrl+C to stop the server.")
+    print("=" * 60)
+    print()
+
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\n[INFO] Server stopped.")
+        server.server_close()
+        if tunnel and public_url:
+            try:
+                from pyngrok import ngrok
+                ngrok.kill()
+            except Exception:
+                pass
 
 
