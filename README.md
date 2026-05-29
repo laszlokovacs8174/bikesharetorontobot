@@ -58,12 +58,12 @@ python3 -m bikesharetorontobot map -o ~/Desktop/todays_map.html
 
 | Feature | Description |
 |---|---|
-| Colour (bike view) | Green 🟢 = plenty (&gt;60%), Amber 🟡 = some (20–60%), Red 🔴 = few/empty (&lt;20%) |
-| Colour (dock view) | Green 🟢 = plenty of free docks (&gt;60%), Amber 🟡 = some (20–60%), Red 🔴 = few left (&lt;20%) |
-| Colour (e‑bike view) | Green 🟢 = plenty of e‑bikes (&gt;20% of capacity), Amber 🟡 = some (5–20%), Red 🔴 = few (&lt;5%) |
+| Colour (bike view) | Green 🟢 = plenty (&gt;60%), Amber 🟡 = some (20–60%), Red 🔴 = few (&lt;20%), Dark red 🔴 = none (empty) |
+| Colour (dock view) | Green 🟢 = plenty of free docks (&gt;60%), Amber 🟡 = some (20–60%), Red 🔴 = few left (&lt;20%), Dark red 🔴 = no free docks (full) |
+| Colour (e‑bike view) | Green 🟢 = plenty of e‑bikes (&gt;20% of capacity), Amber 🟡 = some (5–20%), Red 🔴 = few (&lt;5%), Dark red 🔴 = none |
 | Grey ⚪ | Station offline / not renting |
 | Circle size | Proportional to station capacity |
-| Click popup | Live details: bikes, docks, e‑bikes, disabled bikes, last updated |
+| Click popup | Live details: bikes, docks, e‑bikes, disabled bikes, last updated (EST/EDT) |
 | Layer toggle | Radio buttons in top-right corner to switch bike / dock / e‑bike view |
 | Legend | Updates automatically when you switch views |
 | System card | Top-left overlay with total stations, bikes (mechanical / e‑bike), docks, utilization, empty & full counts |
@@ -261,11 +261,11 @@ Bike Share Toronto's GBFS root:
 
 | Function | Returns | Description |
 |---|---|---|
-| `bike_colour(ratio)` | `str` | Hex colour for bike availability (ratio ≥ 0.6 / 0.2 / else) |
-| `dock_colour(ratio)` | `str` | Hex colour for dock availability (free ratio ≥ 0.6 / 0.2 / else) |
-| `ebike_colour(ratio)` | `str` | Hex colour for e-bike availability (ratio ≥ 0.2 / 0.05 / else) |
+| `bike_colour(ratio)` | `str` | Hex colour for bike availability (ratio ≥ 0.6 / 0.2 / > 0 / 0) |
+| `dock_colour(ratio)` | `str` | Hex colour for dock availability (free ratio ≥ 0.6 / 0.2 / > 0 / 0) |
+| `ebike_colour(ratio)` | `str` | Hex colour for e-bike availability (ratio ≥ 0.2 / 0.05 / > 0 / 0) |
 
-**Constants:** `OFFLINE = "#999999"`
+**Constants:** `OFFLINE = "#999999"`, `NONE = "#b30000"`
 
 ### `bikesharetorontobot.cli.report`
 

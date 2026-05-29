@@ -9,7 +9,8 @@ Generates a standalone HTML page with three toggleable views:
 
 import json
 import webbrowser
-from datetime import datetime, timezone
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from typing import Optional
 
@@ -48,8 +49,8 @@ def generate_station_map(
     print("[INFO] Fetching live station data ...")
     stations = fetch_all_stations()
     summary = fetch_system_summary()
-    timestamp_str = datetime.now(timezone.utc).strftime(
-        "%Y-%m-%d %H:%M:%S UTC"
+    timestamp_str = datetime.now(ZoneInfo("America/Toronto")).strftime(
+        "%Y-%m-%d %H:%M:%S %Z"
     )
 
     # ── Build marker data ────────────────────────────────────
@@ -71,8 +72,8 @@ def generate_station_map(
         online = bool(s.get("is_installed")) and bool(s.get("is_renting"))
         last_ts = s.get("last_reported", 0)
         last_str = (
-            datetime.fromtimestamp(last_ts, tz=timezone.utc).strftime(
-                "%H:%M UTC"
+            datetime.fromtimestamp(last_ts, tz=ZoneInfo("America/Toronto")).strftime(
+                "%H:%M %Z"
             )
             if last_ts
             else "N/A"
@@ -184,7 +185,8 @@ def generate_station_map(
   <div id="legend-body">
     <span style="color:#5cb85c;">●</span> Plenty of bikes (&gt;60%)<br>
     <span style="color:#f0ad4e;">●</span> Some bikes (20–60%)<br>
-    <span style="color:#d9534f;">●</span> Few or no bikes (&lt;20%)<br>
+    <span style="color:#d9534f;">●</span> Few bikes (&lt;20%)<br>
+    <span style="color:#b30000;">●</span> No bikes (empty)<br>
   </div>
   <span style="color:#999;">●</span> Offline / no data<br>
   <hr style="margin:4px 0;">
@@ -254,19 +256,22 @@ function updateLegend(name) {{
         body.innerHTML =
             '<span style="color:#5cb85c;">●</span> Plenty of free docks (&gt;60%)<br>' +
             '<span style="color:#f0ad4e;">●</span> Some docks (20–60%)<br>' +
-            '<span style="color:#d9534f;">●</span> Few docks left (&lt;20%)<br>';
+            '<span style="color:#d9534f;">●</span> Few docks left (&lt;20%)<br>' +
+            '<span style="color:#b30000;">●</span> No free docks (full)<br>';
     }} else if (name && name.indexOf('e-bike') > -1) {{
         title.innerHTML = '<b>⚡ Looking for an e-bike</b>';
         body.innerHTML =
             '<span style="color:#5cb85c;">●</span> Plenty of e-bikes (&gt;20% of capacity)<br>' +
             '<span style="color:#f0ad4e;">●</span> Some e-bikes (5–20%)<br>' +
-            '<span style="color:#d9534f;">●</span> Few or no e-bikes (&lt;5%)<br>';
+            '<span style="color:#d9534f;">●</span> Few e-bikes (&lt;5%)<br>' +
+            '<span style="color:#b30000;">●</span> No e-bikes<br>';
     }} else {{
         title.innerHTML = '<b>🔍 Looking for a bike</b>';
         body.innerHTML =
             '<span style="color:#5cb85c;">●</span> Plenty of bikes (&gt;60%)<br>' +
             '<span style="color:#f0ad4e;">●</span> Some bikes (20–60%)<br>' +
-            '<span style="color:#d9534f;">●</span> Few or no bikes (&lt;20%)<br>';
+            '<span style="color:#d9534f;">●</span> Few bikes (&lt;20%)<br>' +
+            '<span style="color:#b30000;">●</span> No bikes (empty)<br>';
     }}
 }}
 
@@ -295,3 +300,5 @@ L.control.scale({{ position: 'bottomleft', metric: true, imperial: true }}).addT
         webbrowser.open(f"file://{Path(output_path).resolve()}")
 
     return output_path
+
+

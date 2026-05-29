@@ -6,6 +6,9 @@ Determines marker colours based on bike/dock availability ratios.
 
 OFFLINE = "#999999"
 
+# New constant for "none/empty" — distinct from the "few" red
+NONE = "#b30000"  # dark red / maroon
+
 
 def bike_colour(ratio: float) -> str:
     """
@@ -25,7 +28,9 @@ def bike_colour(ratio: float) -> str:
         return "#5cb85c"
     if ratio >= 0.20:
         return "#f0ad4e"
-    return "#d9534f"
+    if ratio > 0:
+        return "#d9534f"
+    return NONE
 
 
 def dock_colour(ratio: float) -> str:
@@ -47,7 +52,9 @@ def dock_colour(ratio: float) -> str:
         return "#5cb85c"
     if free >= 0.20:
         return "#f0ad4e"
-    return "#d9534f"
+    if free > 0:
+        return "#d9534f"
+    return NONE
 
 
 def ebike_colour(ratio: float) -> str:
@@ -68,4 +75,6 @@ def ebike_colour(ratio: float) -> str:
         return "#5cb85c"
     if ratio >= 0.05:
         return "#f0ad4e"
-    return "#d9534f"
+    if ratio > 0:
+        return "#d9534f"
+    return NONE
