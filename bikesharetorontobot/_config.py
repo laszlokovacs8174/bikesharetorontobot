@@ -3,15 +3,21 @@ Central configuration for Bike Share Toronto Bot.
 
 All URLs, file paths, and constants live here so they can be
 imported by any module without duplication.
+
+Supports environment variable overrides:
+    - ``BST_DATA_DIR``       — override the data directory
+    - ``BST_STATION_TIMEOUT`` — override station fetch timeout (seconds)
+    - ``BST_DOWNLOAD_TIMEOUT`` — override ridership download timeout (seconds)
 """
 
+import os
 from pathlib import Path
 
 # --- Project paths ---
 
 PACKAGE_DIR = Path(__file__).parent
 PROJECT_ROOT = PACKAGE_DIR.parent
-DATA_DIR = PROJECT_ROOT / "data"
+DATA_DIR = Path(os.environ.get("BST_DATA_DIR", PROJECT_ROOT / "data"))
 
 # --- GBFS (General Bikeshare Feed Specification) ---
 
@@ -55,5 +61,5 @@ YEAR_FILES: dict[int, str] = {
 
 # --- HTTP timeouts ---
 
-STATION_FETCH_TIMEOUT = 15
-RIDERSHIP_DOWNLOAD_TIMEOUT = 120
+STATION_FETCH_TIMEOUT = int(os.environ.get("BST_STATION_TIMEOUT", "15"))
+RIDERSHIP_DOWNLOAD_TIMEOUT = int(os.environ.get("BST_DOWNLOAD_TIMEOUT", "120"))

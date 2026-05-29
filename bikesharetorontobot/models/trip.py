@@ -1,183 +1,98 @@
 """
-Trip data model — load, parse and summarise ridership records.
+Pure data structures for Bike Share Toronto trips.
 """
 
-import csv
-import io
-import zipfile
-from pathlib import Path
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
 from typing import Optional
 
-from ..config import YEAR_FILES, DATA_DIR
-from ..api.ridership import download_ridership_data
+
+@dataclass
+class Trip:
+    """A single Bike Share Toronto trip record."""
+
+    trip_id: Optional[int] = None
+    trip_duration_seconds: Optional[int] = None
+    start_station_id: Optional[int] = None
+    start_time: Optional[datetime] = None
+    start_station_name: str = ""
+    end_station_id: Optional[int] = None
+    end_time: Optional[datetime] = None
+    end_station_name: str = ""
+    bike_id: Optional[int] = None
+    user_type: str = ""  # "Member" or "Casual"
+    bike_model: str = ""
+
+    @staticmethod
+    def from_dict(row: dict) -> Trip:
+        """Create a Trip from a dictionary (CSV/XLSX row)."""
+        return Trip(
+            trip_id=_int_or_none(row.get("Trip_Id") or row.get("trip_id")),
+            trip_duration_seconds=_int_or_none(
+                row.get("Trip_Duration")
+                or row.get("trip_duration_seconds")
+                or row.get("trip_duration")
+            ),
+            start_station_id=_int_or_none(
+                row.get("Start_Station_Id") or row.get("start_station_id")
+            ),
+            start_time=_parse_dt(
+                row.get("Start_Time") or row.get("start_time")
+            ),
+            start_station_name=(
+                row.get("Start_Station_Name")
+                or row.get("start_station_name")
+                or ""
+            ),
+            end_station_id=_int_or_none(
+                row.get("End_Station_Id") or row.get("end_station_id")
+            ),
+            end_time=_parse_dt(
+                row.get("End_Time") or row.get("end_time")
+            ),
+            end_station_name=(
+                row.get("End_Station_Name")
+                or row.get("end_station_name")
+                or ""
+            ),
+            bike_id=_int_or_none(row.get("Bike_Id") or row.get("bike_id")),
+            user_type=(
+                row.get("User_Type") or row.get("user_type") or ""
+            ),
+            bike_model=(
+                row.get("Bike_Model") or row.get("bike_model") or ""
+            ),
+        )
 
 
-def _ci_get(row: dict, *keys: str):
-    """
-    Case-insensitive dict lookup. Returns the first matching value.
+def _int_or_none(val) -> Optional[int]:
+    """Try to convert a value to int; return None on failure."""
+    if val is None:
+        return None
+    try:
+        return int(val)
+        except (ValueError, TypeError):
+        return None
 
-    Handles varying CSV column names across years
-    (e.g. ``Trip_Duration`` vs ``trip_duration_seconds``).
-    """
-    for key in keys:
-        if key in row:
-            return row[key]
-        for k in row:
-            if k.lower() == key.lower():
-                return row[k]
+
+def _parse_dt(val) -> Optional[datetime]:
+    """Try to parse a datetime value."""
+    if val is None:
+        return None
+    if isinstance(val, datetime):
+        return val
+    if isinstance(val, str):
+        for fmt in (
+            "%Y-%m-%d %H:%M:%S",
+            "%Y-%m-%d %H:%M:%S%z",
+            "%Y-%m-%dT%H:%M:%S",
+            "%m/%d/%Y %H:%M",
+        ):
+            try:
+                return datetime.strptime(val, fmt)
+            except ValueError:
+                continue
     return None
 
-
-def _parse_csv_from_zip(zip_path: Path) -> list[dict]:
-    """Extract and parse a CSV from a zip archive containing a single CSV."""
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        csv_names = [n for n in zf.namelist() if n.endswith(".csv")]
-        if not csv_names:
-            print(f"[ERROR] No CSV found in {zip_path}")
-            return []
-        with zf.open(csv_names[0]) as f:
-            text = f.read().decode("utf-8-sig")
-            reader = csv.DictReader(io.StringIO(text))
-            return list(reader)
-
-
-def _load_ridership_xlsx(
-    path: Path, max_rows: Optional[int] = None
-) -> list[dict]:
-    """
-    Load ridership data from an XLSX file.
-
-    2014-2015 and 2016 files are in XLSX format, but with different schemas.
-    """
-    try:
-        import openpyxl
-    except ImportError:
-        print("[ERROR] openpyxl is required to read .xlsx files.")
-        print("        Install it: pip install openpyxl")
-        return []
-
-    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
-    sheet = wb.active
-    rows = list(sheet.iter_rows(values_only=True))
-    if not rows:
-        return []
-
-    header = [
-        str(c).lower().replace(" ", "_") if c else f"col_{i}"
-        for i, c in enumerate(rows[0])
-    ]
-
-    result = []
-    for row in rows[1:]:
-        if max_rows is not None and len(result) >= max_rows:
-            break
-        d = {}
-        for i, val in enumerate(row):
-            key = header[i] if i < len(header) else f"col_{i}"
-            d[key] = val
-        result.append(d)
-
-    wb.close()
-    return result
-
-
-def load_ridership(
-    year: int,
-    download_if_missing: bool = True,
-    max_rows: Optional[int] = None,
-) -> list[dict]:
-    """
-    Load ridership data for a given year.
-
-    Parameters
-    ----------
-    year : int
-        The year to load (2014–2026).
-    download_if_missing : bool
-        If True, automatically download the data file if it's not local.
-    max_rows : int or None
-        If set, only return the first N rows (useful for sampling).
-
-    Returns
-    -------
-    list[dict]
-        Each dict is one trip row.
-    """
-    filename = YEAR_FILES.get(year)
-    if not filename:
-        raise ValueError(f"Unknown year: {year}")
-
-    local_path = DATA_DIR / filename
-
-    if not local_path.exists():
-        if download_if_missing:
-            print(f"[INFO] File not found locally; downloading {year} data ...")
-            local_path = download_ridership_data(year)
-            if local_path is None:
-                return []
-        else:
-            print(f"[WARN] {local_path} not found and download_if_missing=False")
-            return []
-
-    # 2014-2015 & 2016 are .xlsx files
-    if local_path.suffix == ".xlsx":
-        return _load_ridership_xlsx(local_path, max_rows)
-
-    # 2017+ are ZIPs containing CSVs
-    if local_path.suffix == ".zip":
-        rows = _parse_csv_from_zip(local_path)
-        if max_rows is not None:
-            rows = rows[:max_rows]
-        return rows
-
-    print(f"[ERROR] Unsupported file format: {local_path.suffix}")
-    return []
-
-
-def ridership_summary(rows: list[dict]) -> dict:
-    """
-    Compute a quick summary of ridership data.
-
-    Parameters
-    ----------
-    rows : list[dict]
-        Trip rows from :func:`load_ridership`.
-
-    Returns
-    -------
-    dict
-        Keys: ``total_trips``, ``members``, ``casual``,
-        ``avg_duration_seconds``, ``avg_duration_minutes``.
-    """
-    total = len(rows)
-    if total == 0:
-        return {"total_trips": 0}
-
-    members = 0
-    casuals = 0
-    durations = []
-
-    for r in rows:
-        ut = str(_ci_get(r, "user_type", "User_Type") or "").lower()
-        if ut == "member":
-            members += 1
-        elif ut in ("casual", ""):
-            casuals += 1
-
-        dur = _ci_get(
-            r, "trip_duration_seconds", "Trip_Duration", "trip_duration"
-        )
-        try:
-            durations.append(int(dur))
-        except (ValueError, TypeError):
-            pass
-
-    avg_duration = (sum(durations) / len(durations)) if durations else 0.0
-
-    return {
-        "total_trips": total,
-        "members": members,
-        "casual": casuals,
-        "avg_duration_seconds": round(avg_duration, 1),
-        "avg_duration_minutes": round(avg_duration / 60, 1),
-    }

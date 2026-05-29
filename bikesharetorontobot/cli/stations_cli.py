@@ -10,7 +10,7 @@ Usage
 
 from datetime import datetime, timezone
 
-from ..models.station import (
+from ..services.station_service import (
     fetch_all_stations,
     system_summary,
     find_station,
@@ -63,9 +63,8 @@ def run(args: list[str]) -> None:
             )
             for s in results:
                 print(
-                    f"  {s['station_id']:>6s}  {s.get('name', '?'):45s}  "
-                    f"{s.get('num_bikes_available', '?'):>3s} bikes available"
-                    .replace("'", "")
+                    f"  {s.station_id:>6s}  {s.name:45s}  "
+                    f"{s.num_bikes_available:>3d} bikes available"
                 )
             print()
 

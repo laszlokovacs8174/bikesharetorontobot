@@ -1,1 +1,3 @@
-"""Data models — station and trip logic."""
+"""
+Data models — pure data structures (dataclasses) for stations and trips.
+"""

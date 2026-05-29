@@ -1,190 +1,146 @@
 """
-Station data model — merge GBFS info + status into clean dictionaries.
+Pure data structures for Bike Share Toronto stations.
+
+Uses dataclasses instead of raw dicts for type safety and clarity.
 """
 
+from __future__ import annotations
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional
 
-from ..api.gbfs import fetch_station_information, fetch_station_status
+
+@dataclass
+class StationInfo:
+    """Static metadata for a Bike Share Toronto station (from GBFS station_information)."""
+
+    station_id: str
+    name: str
+    lat: Optional[float] = None
+    lon: Optional[float] = None
+    address: str = ""
+    capacity: int = 0
+    physical_configuration: str = ""
+    is_charging_station: bool = False
+    groups: list[str] = field(default_factory=list)
 
 
-def build_station_map(
-    info: list[dict], status: list[dict]
-) -> dict:
+@dataclass
+class StationStatus:
+    """Live availability for a Bike Share Toronto station (from GBFS station_status)."""
+
+    station_id: str
+    num_bikes_available: int = 0
+    num_bikes_disabled: int = 0
+    num_docks_available: int = 0
+    num_docks_disabled: int = 0
+    num_mechanical: int = 0
+    num_ebike: int = 0
+    status: str = "UNKNOWN"
+    is_installed: bool = False
+    is_renting: bool = False
+    is_returning: bool = False
+    last_reported: int = 0  # Unix timestamp
+
+
+@dataclass
+class Station:
     """
-    Merge station information and live status into a single dict keyed by
-    station_id.
-
-    Parameters
-    ----------
-    info : list[dict]
-        Station metadata from :func:`~.api.gbfs.fetch_station_information`.
-    status : list[dict]
-        Live availability from :func:`~.api.gbfs.fetch_station_status`.
-
-    Returns
-    -------
-    dict[str, dict]
-        station_id -> merged station data.
+    A fully resolved Bike Share Toronto station, combining static metadata
+    and live availability.
     """
-    by_id: dict[str, dict] = {}
 
-    for s in info:
-        sid = s["station_id"]
-        by_id[sid] = {
-            "station_id": sid,
-            "name": s.get("name", ""),
-            "lat": s.get("lat"),
-            "lon": s.get("lon"),
-            "address": s.get("address", ""),
-            "capacity": s.get("capacity", 0),
-            "physical_configuration": s.get("physical_configuration", ""),
-            "is_charging_station": s.get("is_charging_station", False),
-            "groups": s.get("groups", []),
-        }
+    station_id: str
+    name: str
+    lat: Optional[float] = None
+    lon: Optional[float] = None
+    address: str = ""
+    capacity: int = 0
+    physical_configuration: str = ""
+    is_charging_station: bool = False
+    groups: list[str] = field(default_factory=list)
 
-    for s in status:
-        sid = s["station_id"]
-        if sid in by_id:
-            by_id[sid].update(
-                {
-                    "num_bikes_available": s.get("num_bikes_available", 0),
-                    "num_bikes_disabled": s.get("num_bikes_disabled", 0),
-                    "num_docks_available": s.get("num_docks_available", 0),
-                    "num_docks_disabled": s.get("num_docks_disabled", 0),
-                    "num_mechanical": s.get("num_bikes_available_types", {}).get(
-                        "mechanical", 0
-                    ),
-                    "num_ebike": s.get("num_bikes_available_types", {}).get("ebike", 0),
-                    "status": s.get("status", "UNKNOWN"),
-                    "is_installed": bool(s.get("is_installed", 0)),
-                    "is_renting": bool(s.get("is_renting", 0)),
-                    "is_returning": bool(s.get("is_returning", 0)),
-                    "last_reported": s.get("last_reported", 0),
-                }
-            )
+    # Live status fields
+    num_bikes_available: int = 0
+    num_bikes_disabled: int = 0
+    num_docks_available: int = 0
+    num_docks_disabled: int = 0
+    num_mechanical: int = 0
+    num_ebike: int = 0
+    status: str = "UNKNOWN"
+    is_installed: bool = False
+    is_renting: bool = False
+    is_returning: bool = False
+    last_reported: int = 0  # Unix timestamp
 
-    return by_id
+    # ── Computed properties ─────────────────────────────────
 
+    @property
+    def is_online(self) -> bool:
+        """Station is installed and currently renting bikes."""
+        return self.is_installed and self.is_renting
 
-def fetch_all_stations() -> dict:
-    """
-    Convenience: fetch station info + status, merge, and return the map.
-    """
-    info = fetch_station_information()
-    status = fetch_station_status()
-    return build_station_map(info, status)
+    @property
+    def bike_ratio(self) -> float:
+        """Ratio of bikes available to total capacity (0.0 – 1.0)."""
+        if self.capacity > 0:
+            return self.num_bikes_available / self.capacity
+        return 0.0
 
+    @property
+    def dock_ratio(self) -> float:
+        """Ratio of free docks to total capacity (0.0 – 1.0)."""
+        if self.capacity > 0:
+            return self.num_docks_available / self.capacity
+        return 0.0
 
-def system_summary() -> dict:
-    """
-    Compute a high-level snapshot of the entire Bike Share Toronto system.
-    """
-    stations = fetch_all_stations()
+    @property
+    def ebike_ratio(self) -> float:
+        """Ratio of e-bikes to total capacity (0.0 – 1.0)."""
+        if self.capacity > 0:
+            return self.num_ebike / self.capacity
+        return 0.0
 
-    total_stations = len(stations)
-    total_capacity = sum(s.get("capacity", 0) or 0 for s in stations.values())
-    total_bikes = sum(
-        s.get("num_bikes_available", 0) or 0 for s in stations.values()
-    )
-    total_docks = sum(
-        s.get("num_docks_available", 0) or 0 for s in stations.values()
-    )
-    total_mechanical = sum(
-        s.get("num_mechanical", 0) or 0 for s in stations.values()
-    )
-    total_ebike = sum(s.get("num_ebike", 0) or 0 for s in stations.values())
-    total_disabled_bikes = sum(
-        s.get("num_bikes_disabled", 0) or 0 for s in stations.values()
-    )
-    total_disabled_docks = sum(
-        s.get("num_docks_disabled", 0) or 0 for s in stations.values()
-    )
+    @property
+    def is_empty(self) -> bool:
+        """True if the station has no bikes available."""
+        return self.num_bikes_available == 0
 
-    empty_stations = sum(
-        1 for s in stations.values() if s.get("num_bikes_available", 0) == 0
-    )
-    full_stations = sum(
-        1 for s in stations.values() if s.get("num_docks_available", 0) == 0
-    )
-    charging_stations = sum(
-        1 for s in stations.values() if s.get("is_charging_station")
-    )
+    @property
+    def is_full(self) -> bool:
+        """True if the station has no free docks."""
+        return self.num_docks_available == 0
 
-    return {
-        "total_stations": total_stations,
-        "total_capacity": total_capacity,
-        "total_bikes_available": total_bikes,
-        "total_docks_available": total_docks,
-        "mechanical_bikes": total_mechanical,
-        "ebikes": total_ebike,
-        "disabled_bikes": total_disabled_bikes,
-        "disabled_docks": total_disabled_docks,
-        "empty_stations": empty_stations,
-        "full_stations": full_stations,
-        "charging_stations": charging_stations,
-        "utilization_pct": round(
-            (total_bikes / total_capacity * 100) if total_capacity else 0, 1
-        ),
-    }
+    @property
+    def last_reported_dt(self) -> Optional[datetime]:
+        """Last reported time as a timezone-aware UTC datetime, or None."""
+        if self.last_reported:
+            return datetime.fromtimestamp(self.last_reported, tz=timezone.utc)
+        return None
 
+    @staticmethod
+    def from_dict(data: dict) -> Station:
+        """Create a Station from a merged dict (e.g. from build_station_map)."""
+        return Station(
+            station_id=data.get("station_id", ""),
+            name=data.get("name", ""),
+            lat=data.get("lat"),
+            lon=data.get("lon"),
+            address=data.get("address", ""),
+            capacity=data.get("capacity", 0) or 0,
+            physical_configuration=data.get("physical_configuration", ""),
+            is_charging_station=bool(data.get("is_charging_station", False)),
+            groups=data.get("groups", []),
+            num_bikes_available=data.get("num_bikes_available", 0),
+            num_bikes_disabled=data.get("num_bikes_disabled", 0),
+            num_docks_available=data.get("num_docks_available", 0),
+            num_docks_disabled=data.get("num_docks_disabled", 0),
+            num_mechanical=data.get("num_mechanical", 0),
+            num_ebike=data.get("num_ebike", 0),
+            status=data.get("status", "UNKNOWN"),
+            is_installed=bool(data.get("is_installed", False)),
+            is_renting=bool(data.get("is_renting", False)),
+            is_returning=bool(data.get("is_returning", False)),
+            last_reported=data.get("last_reported", 0),
+        )
 
-def find_station(stations: dict, query: str) -> list[dict]:
-    """
-    Search stations by name (case-insensitive substring match).
-
-    Parameters
-    ----------
-    stations : dict
-        Station map from :func:`fetch_all_stations` or :func:`build_station_map`.
-    query : str
-        Search term.
-
-    Returns
-    -------
-    list[dict]
-        Matching station entries.
-    """
-    q = query.lower()
-    results = []
-    for s in stations.values():
-        name = s.get("name", "").lower()
-        address = s.get("address", "").lower()
-        sid = s.get("station_id", "")
-        if q in name or q in address or q in sid:
-            results.append(s)
-    return results
-
-
-def _ts_to_str(ts: Optional[int]) -> str:
-    """Convert a Unix timestamp to a readable string."""
-    if not ts:
-        return "N/A"
-    dt = datetime.fromtimestamp(ts, tz=timezone.utc)
-    return dt.strftime("%Y-%m-%d %H:%M:%S UTC")
-
-
-def pretty_print_station(station: dict) -> None:
-    """Print a station's info in a human-readable format."""
-    print(
-        f"\n  Station:    {station.get('name', '?')}  "
-        f"(ID: {station['station_id']})"
-    )
-    print(f"  Address:    {station.get('address', 'N/A')}")
-    print(f"  Location:   {station.get('lat', '?')}, {station.get('lon', '?')}")
-    print(
-        f"  Available:  {station.get('num_bikes_available', '?')} bikes"
-        f"  ({station.get('num_mechanical', 0)} mech / "
-        f"{station.get('num_ebike', 0)} ebike)"
-    )
-    print(
-        f"  Docks:      {station.get('num_docks_available', '?')} free"
-        f"  /  {station.get('capacity', '?')} total"
-    )
-    print(
-        f"  Status:     {station.get('status', '?')}  "
-        f"(installed={station.get('is_installed')}, "
-        f"renting={station.get('is_renting')})"
-    )
-    print(f"  Groups:     {', '.join(station.get('groups', []))}")
-    print(f"  Updated:    {_ts_to_str(station.get('last_reported'))}")

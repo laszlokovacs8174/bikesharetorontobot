@@ -9,7 +9,7 @@ Usage
 """
 
 from ..api.ridership import download_ridership_data
-from ..models.trip import load_ridership, ridership_summary
+from ..services.trip_service import load_ridership, ridership_summary
 
 
 def run(args: list[str]) -> None:
@@ -48,3 +48,4 @@ def run(args: list[str]) -> None:
         print(f"\n--- {parsed.year} Ridership Summary ---")
         for k, v in summary.items():
             print(f"  {k}: {v}")
+

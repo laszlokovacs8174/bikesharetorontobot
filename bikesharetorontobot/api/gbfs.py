@@ -9,7 +9,7 @@ Data source: https://open.toronto.ca/dataset/bike-share-toronto/
 """
 
 import requests
-from ..config import STATION_INFO_URL, STATION_STATUS_URL, STATION_FETCH_TIMEOUT
+from .._config import STATION_INFO_URL, STATION_STATUS_URL, STATION_FETCH_TIMEOUT
 
 
 def fetch_station_information() -> list[dict]:

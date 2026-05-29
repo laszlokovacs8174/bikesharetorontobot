@@ -7,8 +7,6 @@ This was the original behaviour of ``main.py``.
 from datetime import datetime, timezone
 
 from ..api.ridership import list_available_years
-from ..models.trip import load_ridership, ridership_summary
-from ..models.station import fetch_all_stations, system_summary
 
 
 def run() -> None:
@@ -58,28 +56,28 @@ def run() -> None:
     print("\n>> Busiest stations right now (most bikes available):")
     stations = fetch_all_stations()
     sorted_stations = sorted(
-        [s for s in stations.values() if s.get("is_installed")],
-        key=lambda s: s.get("num_bikes_available", 0),
+        [s for s in stations.values() if s.is_installed],
+        key=lambda s: s.num_bikes_available,
         reverse=True,
     )[:5]
     for s in sorted_stations:
         print(
-            f"   {s.get('name', '?'):50s}  "
-            f"{s.get('num_bikes_available', 0):>3d} bikes  "
-            f"({s.get('num_mechanical', 0)}m / {s.get('num_ebike', 0)}e)"
+            f"   {s.name:50s}  "
+            f"{s.num_bikes_available:>3d} bikes  "
+            f"({s.num_mechanical}m / {s.num_ebike}e)"
         )
 
     # ---- Most empty stations ----
     print("\n>> Emptiest stations right now:")
     sorted_empty = sorted(
-        [s for s in stations.values() if s.get("is_installed")],
-        key=lambda s: s.get("num_bikes_available", 0),
+        [s for s in stations.values() if s.is_installed],
+        key=lambda s: s.num_bikes_available,
     )[:5]
     for s in sorted_empty:
         print(
-            f"   {s.get('name', '?'):50s}  "
-            f"{s.get('num_bikes_available', 0):>3d} bikes  "
-            f"({s.get('num_docks_available', 0)} free docks)"
+            f"   {s.name:50s}  "
+            f"{s.num_bikes_available:>3d} bikes  "
+            f"({s.num_docks_available} free docks)"
         )
 
     print("\n" + "=" * 54)

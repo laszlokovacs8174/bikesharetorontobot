@@ -14,9 +14,12 @@ from zoneinfo import ZoneInfo
 from pathlib import Path
 from typing import Optional
 
-from ..models.station import fetch_all_stations
-from ..models.station import system_summary as fetch_system_summary
-from ..config import DATA_DIR
+from ..services.station_service import (
+    fetch_all_stations,
+    system_summary as fetch_system_summary,
+    clear_cache,
+)
+from .._config import DATA_DIR
 from .colours import bike_colour, dock_colour, ebike_colour, OFFLINE
 
 
@@ -81,26 +84,23 @@ def _build_map_html() -> tuple[str, dict, str]:
     # ── Build marker data ────────────────────────────────────
     marker_data = []
     for sid, s in stations.items():
-        lat = s.get("lat")
-        lon = s.get("lon")
-        if lat is None or lon is None:
+        if s.lat is None or s.lon is None:
             continue
 
-        name = s.get("name", "?")
-        capacity = s.get("capacity", 0) or 1
-        bikes = s.get("num_bikes_available", 0)
-        docks = s.get("num_docks_available", 0)
-        mechanical = s.get("num_mechanical", 0)
-        ebike = s.get("num_ebike", 0)
-        disabled_bikes = s.get("num_bikes_disabled", 0)
-        groups = ", ".join(s.get("groups", []))
-        online = bool(s.get("is_installed")) and bool(s.get("is_renting"))
-        last_ts = s.get("last_reported", 0)
+        name = s.name or "?"
+        capacity = s.capacity or 1
+        bikes = s.num_bikes_available
+        docks = s.num_docks_available
+        mechanical = s.num_mechanical
+        ebike = s.num_ebike
+        disabled_bikes = s.num_bikes_disabled
+        groups = ", ".join(s.groups)
+        online = s.is_online
         last_str = (
-            datetime.fromtimestamp(last_ts, tz=ZoneInfo("America/Toronto")).strftime(
+            datetime.fromtimestamp(s.last_reported, tz=ZoneInfo("America/Toronto")).strftime(
                 "%H:%M %Z"
             )
-            if last_ts
+            if s.last_reported
             else "N/A"
         )
 
@@ -122,14 +122,14 @@ def _build_map_html() -> tuple[str, dict, str]:
         """
 
         radius = max(4, min(capacity / 2, 30))
-        bike_ratio = bikes / capacity if capacity > 0 else 0
-        ebike_ratio = ebike / capacity if capacity > 0 else 0
+        bike_ratio = s.bike_ratio
+        ebike_ratio = s.ebike_ratio
         tooltip = f"{name} — {bikes} bikes / {docks} docks"
 
         marker_data.append(
             {
-                "lat": lat,
-                "lon": lon,
+                "lat": s.lat,
+                "lon": s.lon,
                 "radius": radius,
                 "online": online,
                 "bike_ratio": bike_ratio,

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Optional
 
 import requests
-from ..config import OPENDATA_BASE, YEAR_FILES, DATA_DIR, RIDERSHIP_DOWNLOAD_TIMEOUT
+from .._config import OPENDATA_BASE, YEAR_FILES, DATA_DIR, RIDERSHIP_DOWNLOAD_TIMEOUT
 
 
 def list_available_years() -> list[int]:
