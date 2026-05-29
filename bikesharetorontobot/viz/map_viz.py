@@ -5,6 +5,10 @@ Generates a standalone HTML page with three toggleable views:
 - 🔍 Looking for a bike     — coloured by bike availability
 - 🅿️ Looking for a dock     — coloured by free dock availability
 - ⚡ Looking for an e-bike   — coloured by e-bike availability
+
+Also includes a 📍 Find me button (bottom-right) that uses the browser's
+Geolocation API to show your current position on the map with a blue dot
+and accuracy circle. The map follows you as you move — tap again to stop.
 """
 
 import json
@@ -72,6 +76,15 @@ def generate_station_map(
 def _build_map_html() -> tuple[str, dict, str]:
     """
     Build and return (html_str, summary_dict, timestamp_str).
+
+    The HTML includes:
+    - Leaflet map with CartoDB tiles
+    - Three toggleable station views (bikes / docks / e-bikes)
+    - Dynamic legend that updates with view changes
+    - Live system summary card
+    - 📍 Find me button using browser Geolocation API
+      (blue dot, accuracy circle, auto-follow on move)
+
     Separated so both generate_station_map() and serve_map()
     can reuse the same rendering logic.
     """
@@ -187,6 +200,23 @@ def _build_map_html() -> tuple[str, dict, str]:
     box-shadow: 0 2px 8px rgba(0,0,0,0.2); font-family: sans-serif;
     font-size: 13px; max-width: 280px;
   }}
+  .locate-btn {{
+    position: fixed; bottom: 170px; right: 14px; z-index: 9999;
+    background: white; border: 2px solid rgba(0,0,0,0.2);
+    border-radius: 4px; padding: 6px 10px; cursor: pointer;
+    font-family: sans-serif; font-size: 14px; box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+    line-height: 1.2; text-align: center; user-select: none;
+  }}
+  .locate-btn:hover {{ background: #f4f4f4; }}
+  .locate-btn.locating {{ background: #fff8e1; border-color: #f9a825; }}
+  .locate-btn.active {{ background: #e8f5e9; border-color: #4caf50; }}
+  .locate-btn.following {{ background: #c8e6c9; border-color: #2e7d32; color: #1b5e20; }}
+  .locate-error {{
+    position: fixed; bottom: 210px; right: 14px; z-index: 9999;
+    background: #fff3cd; padding: 6px 12px; border-radius: 4px;
+    font-family: sans-serif; font-size: 11px; color: #856404;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.2); display: none; max-width: 220px;
+  }}
 </style>
 </head>
 <body>
@@ -217,6 +247,12 @@ def _build_map_html() -> tuple[str, dict, str]:
   <hr style="margin:4px 0;">
   <span>◯ Size = station capacity</span>
 </div>
+
+<div class="locate-btn" id="locateBtn" title="Show my location">
+  📍 Find me<br>
+  <span style="font-size:10px;color:#999;" id="locateStatus">tap to locate</span>
+</div>
+<div class="locate-error" id="locateError"></div>
 
 <script>
 // ---- Station data ----
@@ -306,6 +342,147 @@ map.on('baselayerchange', function(e) {{
 
 // ---- Scale ----
 L.control.scale({{ position: 'bottomleft', metric: true, imperial: true }}).addTo(map);
+
+// ---- Geolocation (My Location) ----
+var userMarker = null;
+var userAccuracy = null;
+var watchId = null;
+var isFollowing = false;
+var locateBtn = document.getElementById('locateBtn');
+var locateStatus = document.getElementById('locateStatus');
+var locateError = document.getElementById('locateError');
+
+// Custom blue dot icon (like Google/Apple Maps)
+var userIcon = L.divIcon({{
+    className: '',
+    html: '<div style="width:24px;height:24px;background:#4285f4;border:3px solid white;border-radius:50%;box-shadow:0 1px 4px rgba(0,0,0,0.3);"></div>',
+    iconSize: [24, 24],
+    iconAnchor: [12, 12],
+}});
+
+function showLocateError(msg) {{
+    locateError.textContent = msg;
+    locateError.style.display = 'block';
+    setTimeout(function() {{ locateError.style.display = 'none'; }}, 6000);
+}}
+
+function onLocationFound(e) {{
+    var latlng = e.latlng;
+    var accuracy = e.accuracy || 0;
+
+    // Remove old accuracy circle
+    if (userAccuracy) map.removeLayer(userAccuracy);
+
+    // Draw accuracy circle
+    userAccuracy = L.circle(latlng, {{
+        radius: accuracy,
+        color: '#4285f4',
+        fillColor: '#4285f4',
+        fillOpacity: 0.08,
+        weight: 1,
+        opacity: 0.2,
+    }}).addTo(map);
+
+    // Create or move the blue dot
+    if (!userMarker) {{
+        userMarker = L.marker(latlng, {{ icon: userIcon, zIndexOffset: 10000 }})
+            .addTo(map)
+            .bindPopup('<b>📍 You are here</b>' + (accuracy ? '<br>Accuracy: ±' + Math.round(accuracy) + 'm' : ''));
+    }} else {{
+        userMarker.setLatLng(latlng);
+    }}
+
+    locateBtn.classList.remove('locating');
+    if (isFollowing) {{
+        locateBtn.classList.add('following');
+        locateStatus.textContent = '📍 following…';
+        map.setView(latlng, map.getZoom());
+    }} else {{
+        locateBtn.classList.add('active');
+        locateStatus.textContent = '📍 located';
+        map.setView(latlng, 15);
+        isFollowing = true;
+        locateBtn.classList.add('following');
+        locateStatus.textContent = '📍 following…';
+    }}
+}}
+
+function onLocationError(e) {{
+    locateBtn.classList.remove('locating');
+    var msg = e.message || 'Unknown error';
+    if (e.code === 1) msg = 'Location access denied. Check browser/device permissions.';
+    else if (e.code === 2) msg = 'Position unavailable. Try going outside or enabling GPS.';
+    else if (e.code === 3) msg = 'Location request timed out. Try again.';
+    showLocateError(msg);
+    console.warn('Geolocation error:', e.code, e.message);
+}}
+
+function startWatching() {{
+    locateBtn.classList.add('locating');
+    locateStatus.textContent = '⏳ locating…';
+    isFollowing = false;
+
+    if (!navigator.geolocation) {{
+        showLocateError('Geolocation is not supported by your browser.');
+        locateBtn.classList.remove('locating');
+        return;
+    }}
+
+    // One-shot to get position fast, then switch to watch
+    navigator.geolocation.getCurrentPosition(function(pos) {{
+        onLocationFound({{
+            latlng: L.latLng(pos.coords.latitude, pos.coords.longitude),
+            accuracy: pos.coords.accuracy,
+        }});
+    }}, function(err) {{
+        // If one-shot fails, try watch which may work better
+    }}, {{
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 0,
+    }});
+
+    // Watch for continuous updates
+    if (watchId !== null) {{
+        navigator.geolocation.clearWatch(watchId);
+    }}
+    watchId = navigator.geolocation.watchPosition(function(pos) {{
+        onLocationFound({{
+            latlng: L.latLng(pos.coords.latitude, pos.coords.longitude),
+            accuracy: pos.coords.accuracy,
+        }});
+    }}, onLocationError, {{
+        enableHighAccuracy: true,
+        timeout: 15000,
+        maximumAge: 5000,
+    }});
+}}
+
+function stopWatching() {{
+    if (watchId !== null) {{
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+    }}
+    if (userMarker) {{
+        map.removeLayer(userMarker);
+        userMarker = null;
+    }}
+    if (userAccuracy) {{
+        map.removeLayer(userAccuracy);
+        userAccuracy = null;
+    }}
+    isFollowing = false;
+    locateBtn.classList.remove('active', 'following', 'locating');
+    locateStatus.textContent = 'tap to locate';
+}}
+
+locateBtn.addEventListener('click', function() {{
+    if (isFollowing || watchId !== null) {{
+        stopWatching();
+    }} else {{
+        startWatching();
+    }}
+}});
 </script>
 </body>
 </html>"""
