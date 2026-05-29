@@ -119,11 +119,16 @@ python3 -m bikesharetorontobot stations station 7033
 **Key functions:**
 
 ```python
-from bikesharetorontobot.models.station import (
-    fetch_all_stations,      # dict[station_id, merged info + status]
-    system_summary,          # high-level system statistics
-    find_station,            # search by name/address substring
-    pretty_print_station,    # human-readable station details
+from bikesharetorontobot import (
+    fetch_all_stations,       # dict[str, Station] — typed station objects
+    system_summary,           # SystemSummary (dict-like + attr access)
+    find_station,             # case-insensitive search by name/address/ID
+    clear_station_cache,      # clear 30-second in-memory cache
+)
+from bikesharetorontobot.services.station_service import (
+    get_station,              # lookup a single station by ID
+    pretty_print_station,     # human-readable station details
+    build_station_map,        # merge raw GBFS info + status into Station objects
 )
 ```
 
@@ -141,13 +146,11 @@ python3 -m bikesharetorontobot ridership summary 2025 --sample 5000
 **Key functions:**
 
 ```python
-from bikesharetorontobot.api.ridership import (
-    list_available_years,    # [2014, 2015, ..., 2026]
-    download_ridership_data,  # download ZIP/XLSX to data/
-)
-from bikesharetorontobot.models.trip import (
-    load_ridership,           # list[dict] — rows as dictionaries
-    ridership_summary,        # total_trips, members, casual, avg duration
+from bikesharetorontobot import (
+    list_available_years,      # [2014, 2015, ..., 2026]
+    download_ridership_data,   # download ZIP/XLSX to data/
+    load_ridership,            # list[Trip] — typed trip objects
+    ridership_summary,         # TripSummary (dict-like + attr access)
 )
 ```
 
@@ -156,17 +159,21 @@ from bikesharetorontobot.models.trip import (
 ```
 bikesharetorontobot/
 ├── bikesharetorontobot/          # Main Python package
-│   ├── __init__.py               # Package metadata
-│   ├── __main__.py               # python3 -m entry point
-│   ├── config.py                 # Central configuration (URLs, paths, constants)
+│   ├── __init__.py               # Package metadata & convenience re-exports
+│   ├── __main__.py               # python3 -m entry point (dispatcher)
+│   ├── _config.py                # Central configuration (URLs, paths, constants)
 │   ├── api/                      # Network layer
 │   │   ├── __init__.py
 │   │   ├── gbfs.py               # GBFS live feed fetching (station_info, station_status)
 │   │   └── ridership.py          # Ridership data downloader (ZIP/XLSX)
-│   ├── models/                   # Data models & business logic
+│   ├── models/                   # Pure dataclasses (no business logic)
 │   │   ├── __init__.py
-│   │   ├── station.py            # Station data merging, search, summary
-│   │   └── trip.py               # Trip loading, parsing, summary
+│   │   ├── station.py            # Station, StationInfo, StationStatus dataclasses
+│   │   └── trip.py               # Trip dataclass
+│   ├── services/                 # Business logic layer
+│   │   ├── __init__.py
+│   │   ├── station_service.py    # Station merging, search, summary, caching
+│   │   └── trip_service.py       # Trip loading, CSV/XLSX parsing, summary
 │   ├── viz/                      # Visualisation
 │   │   ├── __init__.py
 │   │   ├── map_viz.py            # Interactive HTML map generation (3 views)
@@ -179,8 +186,32 @@ bikesharetorontobot/
 │       └── map_cli.py            # map subcommand
 ├── pyproject.toml                # Build config (pip install -e .)
 ├── requirements.txt              # Python dependencies
-├── data/                         # Downloaded datasets & generated maps (gitignored)
+├── data/                         # Downloaded datasets & generated maps (.gitignored)
 └── README.md
+```
+
+## Architecture
+
+The codebase follows a clean layered architecture:
+
+| Layer | Module(s) | Purpose |
+|---|---|---|
+| **API** | ``api/gbfs.py``, ``api/ridership.py`` | Raw HTTP fetches — returns plain dicts |
+| **Models** | ``models/station.py``, ``models/trip.py`` | Pure dataclasses — no logic, just data |
+| **Services** | ``services/station_service.py``, ``services/trip_service.py`` | Business logic — merging, filtering, summarising, caching |
+| **Visualisation** | ``viz/map_viz.py``, ``viz/colours.py`` | Map generation & colour helpers |
+| **CLI** | ``cli/report.py``, ``cli/stations_cli.py``, etc. | Command-line interface layer |
+| **Re-exports** | ``__init__.py`` | Convenience imports for common use-cases |
+
+### In-memory caching
+
+The station service maintains a 30-second TTL cache so repeated calls
+(e.g. running multiple CLI commands in quick succession) don't hammer
+the GBFS API. Clear it explicitly:
+
+```python
+from bikesharetorontobot import clear_station_cache
+clear_station_cache()
 ```
 
 ## Data source details
@@ -245,6 +276,24 @@ Bike Share Toronto's GBFS root:
 
 ## API reference
 
+### `bikesharetorontobot` (package-level convenience re-exports)
+
+| Import | Type | Description |
+|---|---|---|
+| `fetch_all_stations()` | `dict[str, Station]` | Fetch + merge GBFS data into typed Station objects |
+| `system_summary()` | `SystemSummary` | High-level snapshot (dict-like + attr access) |
+| `find_station(stations, query)` | `list[Station]` | Case-insensitive search by name, address, or ID |
+| `clear_station_cache()` | — | Clear 30-second in-memory station cache |
+| `load_ridership(year, ...)` | `list[Trip]` | Load ridership data for a year (XLSX/ZIP auto-detected) |
+| `ridership_summary(trips)` | `TripSummary` | Summary counts (dict-like + attr access) |
+| `list_available_years()` | `list[int]` | Years with defined data files on the portal |
+| `download_ridership_data(year)` | `Path \| None` | Download ridership data file |
+| `generate_station_map(...)` | `str` | Generate interactive HTML station map |
+| `Station` | *class* | Typed dataclass for a merged station |
+| `StationInfo` | *class* | Typed dataclass for static station metadata |
+| `StationStatus` | *class* | Typed dataclass for live station status |
+| `Trip` | *class* | Typed dataclass for a trip record |
+
 ### `bikesharetorontobot.api.gbfs`
 
 | Function | Returns | Description |
@@ -261,20 +310,54 @@ Bike Share Toronto's GBFS root:
 
 ### `bikesharetorontobot.models.station`
 
-| Function | Returns | Description |
-|---|---|---|
-| `build_station_map(info, status)` | `dict[str, dict]` | Merge GBFS info + status into a single dict |
-| `fetch_all_stations()` | `dict[str, dict]` | Convenience: fetch + merge in one call |
-| `system_summary()` | `dict` | High-level snapshot (counts, utilization, etc.) |
-| `find_station(stations, query)` | `list[dict]` | Case-insensitive search by name, address, or ID |
-| `pretty_print_station(station)` | `None` | Print a station's details in human-readable format |
+| Dataclass | Fields |
+|---|---|
+| `StationInfo` | `station_id`, `name`, `lat`, `lon`, `address`, `capacity`, `physical_configuration`, `is_charging_station`, `groups` |
+| `StationStatus` | `station_id`, `num_bikes_available`, `num_bikes_disabled`, `num_docks_available`, `num_docks_disabled`, `num_mechanical`, `num_ebike`, `status`, `is_installed`, `is_renting`, `is_returning`, `last_reported` |
+| `Station` | All of the above combined, plus computed properties: `is_online`, `bike_ratio`, `dock_ratio`, `ebike_ratio`, `is_empty`, `is_full`, `last_reported_dt` |
 
 ### `bikesharetorontobot.models.trip`
 
+| Dataclass | Fields |
+|---|---|
+| `Trip` | `trip_id`, `trip_duration_seconds`, `start_station_id`, `start_time`, `start_station_name`, `end_station_id`, `end_time`, `end_station_name`, `bike_id`, `user_type`, `bike_model` |
+
+**Method:** `Trip.from_dict(row)` — Construct a Trip from a dictionary (handles both CSV and XLSX column naming conventions).
+
+### `bikesharetorontobot.services.station_service`
+
 | Function | Returns | Description |
 |---|---|---|
-| `load_ridership(year, download_if_missing, max_rows)` | `list[dict]` | Load trip rows for a year (auto-detects XLSX/ZIP/CSV) |
-| `ridership_summary(rows)` | `dict` | Counts: total_trips, members, casual, avg duration |
+| `build_station_map(info, status)` | `dict[str, Station]` | Merge raw GBFS info + status into typed Station objects |
+| `fetch_all_stations(use_cache=True)` | `dict[str, Station]` | Fetch + merge with 30-second in-memory cache |
+| `system_summary()` | `SystemSummary` | High-level snapshot (total stations, bikes, e-bikes, docks, utilization, empty/full counts, charging stations) |
+| `find_station(stations, query)` | `list[Station]` | Case-insensitive substring search by name, address, or station ID |
+| `get_station(stations, station_id)` | `Station \| None` | Look up a single station by ID |
+| `pretty_print_station(station)` | `None` | Print a station's details in human-readable format |
+| `clear_cache()` | `None` | Clear the in-memory station cache |
+
+**`SystemSummary`** behaves like a dict but also provides attribute access:
+
+```python
+summary = system_summary()
+summary["total_stations"]   # dict-style
+summary.total_stations      # attribute-style — both work
+```
+
+### `bikesharetorontobot.services.trip_service`
+
+| Function | Returns | Description |
+|---|---|---|
+| `load_ridership(year, download_if_missing, max_rows)` | `list[Trip]` | Load trip rows for a year (auto-detects XLSX/ZIP/CSV) |
+| `ridership_summary(trips)` | `TripSummary` | Counts: total_trips, members, casual, avg_duration_seconds, avg_duration_minutes |
+
+**`TripSummary`** behaves like a dict but also provides attribute access:
+
+```python
+summary = ridership_summary(trips)
+summary["total_trips"]    # dict-style
+summary.total_trips       # attribute-style — both work
+```
 
 ### `bikesharetorontobot.viz.map_viz`
 
@@ -298,7 +381,7 @@ Bike Share Toronto's GBFS root:
 
 | Function | Description |
 |---|---|
-| `run()` | Full system report (default command — live snapshot + ridership sample) |
+| `run()` | Full system report (default command — live snapshot + ridership sample + busiest/emptiest stations) |
 
 ### `bikesharetorontobot.cli.map_cli`
 

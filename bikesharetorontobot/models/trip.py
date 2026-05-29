@@ -73,7 +73,7 @@ def _int_or_none(val) -> Optional[int]:
         return None
     try:
         return int(val)
-        except (ValueError, TypeError):
+    except (ValueError, TypeError):
         return None
 
 
