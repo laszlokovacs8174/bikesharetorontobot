@@ -221,6 +221,7 @@ def pretty_print_station(station: dict) -> None:
 # ---------------------------- CLI ----------------------------
 
 def main():
+    """CLI entry point for the live station data tool."""
     import argparse
 
     parser = argparse.ArgumentParser(

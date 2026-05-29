@@ -237,6 +237,7 @@ def ridership_summary(rows: list[dict]) -> dict:
 # ---------------------------- CLI ----------------------------
 
 def main():
+    """CLI entry point for the ridership data tool."""
     import argparse
 
     parser = argparse.ArgumentParser(

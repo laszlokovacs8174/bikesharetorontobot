@@ -4,6 +4,14 @@ Bike Share Toronto Map Visualisation.
 
 Generates an interactive HTML map of all Bike Share Toronto stations
 with live availability data superimposed on a map of Toronto.
+
+Requires folium: pip install folium
+
+CLI usage
+---------
+    python3 map_viz.py                  # open in browser
+    python3 map_viz.py --no-browser     # save only
+    python3 map_viz.py -o ~/map.html    # custom path
 """
 
 import webbrowser
@@ -205,6 +213,7 @@ def generate_station_map(
 # ---------------------------- CLI ----------------------------
 
 def main():
+    """CLI entry point for the map visualisation tool."""
     import argparse
 
     parser = argparse.ArgumentParser(

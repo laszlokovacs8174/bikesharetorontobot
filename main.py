@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
 """
-Bike Share Toronto Bot
-~~~~~~~~~~~~~~~~~~~~~~
-A bot for monitoring and analysing Bike Share Toronto data.
+Bike Share Toronto Bot.
 
-Integrates:
-  - Historical ridership data (2014-2026) from the Open Data portal
-  - Live station availability via the GBFS (General Bikeshare Feed Specification)
+A bot for monitoring, analysing, and visualising Bike Share Toronto data.
 
-Data sources:
-  https://open.toronto.ca/dataset/bike-share-toronto-ridership-data/
-  https://open.toronto.ca/dataset/bike-share-toronto/
+Modules
+-------
+ridership
+    Historical trip data (2014-2026) from the City of Toronto Open Data portal.
+stations
+    Live station information and availability via the GBFS feed.
+map_viz
+    Interactive HTML map of live station data (folium).
+
+Data sources
+------------
+- Ridership: https://open.toronto.ca/dataset/bike-share-toronto-ridership-data/
+- Stations:  https://open.toronto.ca/dataset/bike-share-toronto/
 """
 
 from datetime import datetime, timezone
