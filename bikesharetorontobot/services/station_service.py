@@ -142,6 +142,12 @@ class SystemSummary(dict):
 
     Behaves like a dict for backward compatibility but provides
     attribute access for convenience.
+
+    Notes
+    -----
+    Attribute access delegates to dict lookup via ``__getattr__``,
+    so these class annotations are informational only (they are NOT
+    set as real class attributes to avoid shadowing ``__getattr__``).
     """
 
     def __getattr__(self, name: str):
@@ -150,18 +156,24 @@ class SystemSummary(dict):
         except KeyError:
             raise AttributeError(f"SystemSummary has no attribute '{name}'")
 
-    total_stations: int = 0
-    total_capacity: int = 0
-    total_bikes_available: int = 0
-    total_docks_available: int = 0
-    mechanical_bikes: int = 0
-    ebikes: int = 0
-    disabled_bikes: int = 0
-    disabled_docks: int = 0
-    empty_stations: int = 0
-    full_stations: int = 0
-    charging_stations: int = 0
-    utilization_pct: float = 0.0
+    # NOTE: These are type annotations ONLY — they are intentionally NOT
+    # assigned as class attributes (e.g. ``total_stations: int = 0``)
+    # because that would shadow ``__getattr__`` and break attribute access
+    # that falls through to the underlying dict storage.
+    __annotations__ = {
+        "total_stations": int,
+        "total_capacity": int,
+        "total_bikes_available": int,
+        "total_docks_available": int,
+        "mechanical_bikes": int,
+        "ebikes": int,
+        "disabled_bikes": int,
+        "disabled_docks": int,
+        "empty_stations": int,
+        "full_stations": int,
+        "charging_stations": int,
+        "utilization_pct": float,
+    }
 
 
 def system_summary() -> SystemSummary:

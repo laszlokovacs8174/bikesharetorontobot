@@ -152,6 +152,12 @@ class TripSummary(dict):
 
     Behaves like a dict for backward compatibility but provides
     attribute access for convenience.
+
+    Notes
+    -----
+    Attribute access delegates to dict lookup via ``__getattr__``,
+    so these class annotations are informational only (they are NOT
+    set as real class attributes to avoid shadowing ``__getattr__``).
     """
 
     def __getattr__(self, name: str):
@@ -160,11 +166,15 @@ class TripSummary(dict):
         except KeyError:
             raise AttributeError(f"TripSummary has no attribute '{name}'")
 
-    total_trips: int = 0
-    members: int = 0
-    casual: int = 0
-    avg_duration_seconds: float = 0.0
-    avg_duration_minutes: float = 0.0
+    # NOTE: Type annotations only — intentionally NOT assigned as class
+    # attributes to avoid shadowing ``__getattr__``.
+    __annotations__ = {
+        "total_trips": int,
+        "members": int,
+        "casual": int,
+        "avg_duration_seconds": float,
+        "avg_duration_minutes": float,
+    }
 
 
 def ridership_summary(trips: list[Trip]) -> TripSummary:
@@ -183,7 +193,13 @@ def ridership_summary(trips: list[Trip]) -> TripSummary:
     """
     total = len(trips)
     if total == 0:
-        return TripSummary(total_trips=0)
+        return TripSummary(
+            total_trips=0,
+            members=0,
+            casual=0,
+            avg_duration_seconds=0.0,
+            avg_duration_minutes=0.0,
+        )
 
     members = 0
     casuals = 0

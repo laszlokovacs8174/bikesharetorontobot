@@ -15,9 +15,28 @@ dependencies = [
     "folium>=0.15.0",
 ]
 
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+    "pytest-mock>=3.0",
+]
+tunnel = [
+    "pyngrok>=8.0.0",
+]
+
 [tool.setuptools.packages.find]
 include = ["bikesharetorontobot*"]
 
 [project.urls]
 "Source" = "https://github.com/user/bikesharetorontobot"
 "Issues" = "https://github.com/user/bikesharetorontobot/issues"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+]
+markers = [
+    "network: marks tests that make real network calls (deselect with '-m \"not network\"')",
+]
