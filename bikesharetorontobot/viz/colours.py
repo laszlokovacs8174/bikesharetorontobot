@@ -48,3 +48,24 @@ def dock_colour(ratio: float) -> str:
     if free >= 0.20:
         return "#f0ad4e"
     return "#d9534f"
+
+
+def ebike_colour(ratio: float) -> str:
+    """
+    Colour for 'looking for an e-bike' — high e-bike ratio is good (green).
+
+    Parameters
+    ----------
+    ratio : float
+        ``num_ebike / capacity``
+
+    Returns
+    -------
+    str
+        Hex colour string.
+    """
+    if ratio >= 0.20:
+        return "#5cb85c"
+    if ratio >= 0.05:
+        return "#f0ad4e"
+    return "#d9534f"

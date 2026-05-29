@@ -1,9 +1,10 @@
 """
 Interactive HTML map of Bike Share Toronto stations.
 
-Generates a standalone HTML page with two toggleable views:
-- 🔍 Looking for a bike  — coloured by bike availability
-- 🅿️ Looking for a dock   — coloured by free dock availability
+Generates a standalone HTML page with three toggleable views:
+- 🔍 Looking for a bike     — coloured by bike availability
+- 🅿️ Looking for a dock     — coloured by free dock availability
+- ⚡ Looking for an e-bike   — coloured by e-bike availability
 """
 
 import json
@@ -15,7 +16,7 @@ from typing import Optional
 from ..models.station import fetch_all_stations
 from ..models.station import system_summary as fetch_system_summary
 from ..config import DATA_DIR
-from .colours import bike_colour, dock_colour, OFFLINE
+from .colours import bike_colour, dock_colour, ebike_colour, OFFLINE
 
 
 def generate_station_map(
@@ -23,7 +24,7 @@ def generate_station_map(
     open_in_browser: bool = True,
 ) -> str:
     """
-    Generate an interactive HTML map with a bike-view / dock-view toggle.
+    Generate an interactive HTML map with bike-view / dock-view / e-bike-view toggle.
 
     Parameters
     ----------
@@ -96,6 +97,7 @@ def generate_station_map(
 
         radius = max(4, min(capacity / 2, 30))
         bike_ratio = bikes / capacity if capacity > 0 else 0
+        ebike_ratio = ebike / capacity if capacity > 0 else 0
         tooltip = f"{name} — {bikes} bikes / {docks} docks"
 
         marker_data.append(
@@ -105,6 +107,7 @@ def generate_station_map(
                 "radius": radius,
                 "online": online,
                 "bike_ratio": bike_ratio,
+                "ebike_ratio": ebike_ratio,
                 "popup": popup_html,
                 "tooltip": tooltip,
             }
@@ -123,6 +126,13 @@ def generate_station_map(
     colours_dock = "[" + ",".join(
         f"[{d['lat']},{d['lon']},{d['radius']},"
         f"'{dock_colour(d['bike_ratio']) if d['online'] else OFFLINE}',"
+        f"{json.dumps(d['popup'])},{json.dumps(d['tooltip'])}]"
+        for d in marker_data
+    ) + "]"
+
+    colours_ebike = "[" + ",".join(
+        f"[{d['lat']},{d['lon']},{d['radius']},"
+        f"'{ebike_colour(d['ebike_ratio']) if d['online'] else OFFLINE}',"
         f"{json.dumps(d['popup'])},{json.dumps(d['tooltip'])}]"
         for d in marker_data
     ) + "]"
@@ -185,6 +195,7 @@ def generate_station_map(
 // ---- Station data ----
 var bikeData = {colours_bike};
 var dockData = {colours_dock};
+var ebikeData = {colours_ebike};
 
 // ---- Init map ----
 var map = L.map('map', {{
@@ -220,11 +231,13 @@ function createMarkers(data) {{
 // ---- Create layers ----
 var bikeLayer = createMarkers(bikeData);
 var dockLayer = createMarkers(dockData);
+var ebikeLayer = createMarkers(ebikeData);
 
 // ---- Layer control (base layers = radio buttons) ----
 var baseLayers = {{
     "🔍 Looking for a bike": bikeLayer,
     "🅿️ Looking for a dock": dockLayer,
+    "⚡ Looking for an e-bike": ebikeLayer,
 }};
 
 L.control.layers(baseLayers, null, {{ collapsed: false }}).addTo(map);
@@ -242,6 +255,12 @@ function updateLegend(name) {{
             '<span style="color:#5cb85c;">●</span> Plenty of free docks (&gt;60%)<br>' +
             '<span style="color:#f0ad4e;">●</span> Some docks (20–60%)<br>' +
             '<span style="color:#d9534f;">●</span> Few docks left (&lt;20%)<br>';
+    }} else if (name && name.indexOf('e-bike') > -1) {{
+        title.innerHTML = '<b>⚡ Looking for an e-bike</b>';
+        body.innerHTML =
+            '<span style="color:#5cb85c;">●</span> Plenty of e-bikes (&gt;20% of capacity)<br>' +
+            '<span style="color:#f0ad4e;">●</span> Some e-bikes (5–20%)<br>' +
+            '<span style="color:#d9534f;">●</span> Few or no e-bikes (&lt;5%)<br>';
     }} else {{
         title.innerHTML = '<b>🔍 Looking for a bike</b>';
         body.innerHTML =

@@ -37,10 +37,16 @@ python3 -m bikesharetorontobot
 python3 -m bikesharetorontobot
 ```
 
+Prints a system-wide live snapshot (total stations, bikes, e-bikes, docks,
+utilization) and a sample of historical ridership for the latest year, plus
+the top busiest and emptiest stations right now.
+
 ### Interactive station map
 
 Generates a standalone HTML map of all 1,000+ Bike Share Toronto stations,
-coloured by real-time availability and superimposed on Toronto.
+coloured by real-time availability and superimposed on Toronto. Three
+toggleable views: looking for a bike, looking for a dock, or looking for an
+e‑bike.
 
 ```bash
 python3 -m bikesharetorontobot map
@@ -52,14 +58,24 @@ python3 -m bikesharetorontobot map -o ~/Desktop/todays_map.html
 
 | Feature | Description |
 |---|---|
-| Colour (bike view) | Green 🟢 = plenty, Amber 🟡 = some, Red 🔴 = few/empty |
-| Colour (dock view) | Green 🟢 = plenty of docks, Amber 🟡 = some, Red 🔴 = few left |
+| Colour (bike view) | Green 🟢 = plenty (&gt;60%), Amber 🟡 = some (20–60%), Red 🔴 = few/empty (&lt;20%) |
+| Colour (dock view) | Green 🟢 = plenty of free docks (&gt;60%), Amber 🟡 = some (20–60%), Red 🔴 = few left (&lt;20%) |
+| Colour (e‑bike view) | Green 🟢 = plenty of e‑bikes (&gt;20% of capacity), Amber 🟡 = some (5–20%), Red 🔴 = few (&lt;5%) |
 | Grey ⚪ | Station offline / not renting |
 | Circle size | Proportional to station capacity |
 | Click popup | Live details: bikes, docks, e‑bikes, disabled bikes, last updated |
-| Layer toggle | Radio buttons in top-right corner to switch bike/dock view |
+| Layer toggle | Radio buttons in top-right corner to switch bike / dock / e‑bike view |
 | Legend | Updates automatically when you switch views |
-| System card | Top-left overlay with total bikes, docks, utilization |
+| System card | Top-left overlay with total stations, bikes (mechanical / e‑bike), docks, utilization, empty & full counts |
+
+**Key functions:**
+
+```python
+from bikesharetorontobot.viz.map_viz import generate_station_map
+
+generate_station_map()                                         # auto-named file + open browser
+generate_station_map(output_path="map.html", open_in_browser=False)
+```
 
 ### Live station data (GBFS)
 
@@ -92,10 +108,8 @@ from bikesharetorontobot.models.station import (
 # Download a year's data
 python3 -m bikesharetorontobot ridership download 2025
 
-# Summarise a year
+# Summarise a year (with optional sample size)
 python3 -m bikesharetorontobot ridership summary 2025
-
-# Quick peek (first N rows)
 python3 -m bikesharetorontobot ridership summary 2025 --sample 5000
 ```
 
@@ -122,16 +136,16 @@ bikesharetorontobot/
 │   ├── config.py                 # Central configuration (URLs, paths, constants)
 │   ├── api/                      # Network layer
 │   │   ├── __init__.py
-│   │   ├── gbfs.py               # GBFS live feed fetching
-│   │   └── ridership.py          # Ridership data downloader
+│   │   ├── gbfs.py               # GBFS live feed fetching (station_info, station_status)
+│   │   └── ridership.py          # Ridership data downloader (ZIP/XLSX)
 │   ├── models/                   # Data models & business logic
 │   │   ├── __init__.py
 │   │   ├── station.py            # Station data merging, search, summary
 │   │   └── trip.py               # Trip loading, parsing, summary
 │   ├── viz/                      # Visualisation
 │   │   ├── __init__.py
-│   │   ├── map_viz.py            # Interactive HTML map generation
-│   │   └── colours.py            # Colour helpers for map markers
+│   │   ├── map_viz.py            # Interactive HTML map generation (3 views)
+│   │   └── colours.py            # Colour helpers: bike, dock, e-bike
 │   └── cli/                      # Command-line interfaces
 │       ├── __init__.py
 │       ├── report.py             # Full system report (default behaviour)
@@ -148,10 +162,11 @@ bikesharetorontobot/
 
 ### GBFS live feed
 
-The [General Bikeshare Feed Specification](https://github.com/NABSA/gbfs) provides real-time station data via two JSON feeds:
+The [General Bikeshare Feed Specification](https://github.com/NABSA/gbfs) provides
+real-time station data via two JSON feeds:
 
 - **station_information** — static metadata (names, coordinates, capacities)
-- **station_status** — live availability (bikes, docks, status)
+- **station_status** — live availability (bikes, docks, e‑bikes, status)
 
 Bike Share Toronto's GBFS root:  
 `https://tor.publicbikesystem.net/ube/gbfs/v1/en/`
@@ -172,7 +187,9 @@ Bike Share Toronto's GBFS root:
 | `User_Type` | text | `Member` (annual pass) or `Casual` (24/72 hr pass) |
 | `Bike_Model` | text | Bike model name |
 
-> **Older formats:** 2014–2015 uses an aggregated schema with `Casual`/`Registered`/`Total` columns. 2016 uses per-trip XLSX with slightly different column names. Both are handled automatically.
+> **Older formats:** 2014–2015 uses an aggregated schema with `Casual`/`Registered`/`Total`
+> columns. 2016 uses per-trip XLSX with slightly different column names. Both are handled
+> automatically by `load_ridership()`.
 
 ### Station schema (GBFS)
 
@@ -200,6 +217,83 @@ Bike Share Toronto's GBFS root:
 | `status` | IN_SERVICE, etc. |
 | `is_installed`, `is_renting`, `is_returning` | Operational flags |
 | `last_reported` | Unix timestamp |
+
+## API reference
+
+### `bikesharetorontobot.api.gbfs`
+
+| Function | Returns | Description |
+|---|---|---|
+| `fetch_station_information()` | `list[dict]` | Station metadata (name, coords, capacity, etc.) |
+| `fetch_station_status()` | `list[dict]` | Live availability (bikes, docks, e-bikes, status) |
+
+### `bikesharetorontobot.api.ridership`
+
+| Function | Returns | Description |
+|---|---|---|
+| `list_available_years()` | `list[int]` | Sorted years with defined data files |
+| `download_ridership_data(year, dest_dir)` | `Path \| None` | Download ZIP/XLSX for a year to `data/` |
+
+### `bikesharetorontobot.models.station`
+
+| Function | Returns | Description |
+|---|---|---|
+| `build_station_map(info, status)` | `dict[str, dict]` | Merge GBFS info + status into a single dict |
+| `fetch_all_stations()` | `dict[str, dict]` | Convenience: fetch + merge in one call |
+| `system_summary()` | `dict` | High-level snapshot (counts, utilization, etc.) |
+| `find_station(stations, query)` | `list[dict]` | Case-insensitive search by name, address, or ID |
+| `pretty_print_station(station)` | `None` | Print a station's details in human-readable format |
+
+### `bikesharetorontobot.models.trip`
+
+| Function | Returns | Description |
+|---|---|---|
+| `load_ridership(year, download_if_missing, max_rows)` | `list[dict]` | Load trip rows for a year (auto-detects XLSX/ZIP/CSV) |
+| `ridership_summary(rows)` | `dict` | Counts: total_trips, members, casual, avg duration |
+
+### `bikesharetorontobot.viz.map_viz`
+
+| Function | Returns | Description |
+|---|---|---|
+| `generate_station_map(output_path, open_in_browser)` | `str` | Generate interactive HTML map with 3 toggleable views |
+
+### `bikesharetorontobot.viz.colours`
+
+| Function | Returns | Description |
+|---|---|---|
+| `bike_colour(ratio)` | `str` | Hex colour for bike availability (ratio ≥ 0.6 / 0.2 / else) |
+| `dock_colour(ratio)` | `str` | Hex colour for dock availability (free ratio ≥ 0.6 / 0.2 / else) |
+| `ebike_colour(ratio)` | `str` | Hex colour for e-bike availability (ratio ≥ 0.2 / 0.05 / else) |
+
+**Constants:** `OFFLINE = "#999999"`
+
+### `bikesharetorontobot.cli.report`
+
+| Function | Description |
+|---|---|
+| `run()` | Full system report (default command — live snapshot + ridership sample) |
+
+### `bikesharetorontobot.cli.map_cli`
+
+| Argument | Description |
+|---|---|
+| `-o, --output` | Output HTML file path (default: auto-named in `data/`) |
+| `--no-browser` | Do not open in browser |
+
+### `bikesharetorontobot.cli.stations_cli`
+
+| Subcommand | Arguments | Description |
+|---|---|---|
+| `system` | — | System-wide live snapshot |
+| `search` | `query` | Search stations by name/address substring |
+| `station` | `station_id` | Live details for a specific station |
+
+### `bikesharetorontobot.cli.ridership_cli`
+
+| Subcommand | Arguments | Description |
+|---|---|---|
+| `download` | `year` | Download data file for a year (2014–2026) |
+| `summary` | `year`, `--sample N` | Summarise trips for a year (optional sample size) |
 
 ## Licence
 
