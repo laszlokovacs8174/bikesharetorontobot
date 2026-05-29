@@ -1,6 +1,6 @@
 # Bike Share Toronto Bot
 
-A bot for monitoring, downloading, and analysing [Bike Share Toronto](https://bikesharetoronto.com/) data.
+A bot for monitoring, downloading, analysing, and **visualising** [Bike Share Toronto](https://bikesharetoronto.com/) data.
 
 Integrates two datasets from the [City of Toronto Open Data portal](https://open.toronto.ca/):
 
@@ -15,7 +15,30 @@ Integrates two datasets from the [City of Toronto Open Data portal](https://open
 pip install -r requirements.txt
 ```
 
+Dependencies: `requests`, `openpyxl`, `folium`.
+
 ## Usage
+
+### Interactive station map 🗺️
+
+Generates a live HTML map of all 1,000+ Bike Share Toronto stations, coloured by availability:
+
+```bash
+python3 map_viz.py
+```
+
+- **Green** 🟢 — plenty of bikes (> 60%)
+- **Amber** 🟡 — moderate (20–60%)
+- **Red** 🔴 — nearly empty (< 20%)
+- **Grey** ⚪ — offline / temporarily out of service
+- Circle size = station capacity
+- Click any station for a popup with live details (bikes, docks, e-bikes, last updated)
+- System summary and legend are overlaid on the map
+
+```bash
+# Save to a custom location without auto-opening
+python3 map_viz.py -o ~/Desktop/my_map.html --no-browser
+```
 
 ### Run the bot (historical + live snapshot)
 
@@ -122,15 +145,16 @@ The live station data uses the [General Bikeshare Feed Specification](https://gi
 
 > **Note:** 2014–2015 uses older schema with aggregated counts. 2016 uses per-trip XLSX with slightly different column naming.
 
-Project structure
+## Project structure
 
 ```
 bikesharetorontobot/
 ├── main.py          # Bot entry point — combines live + historical data
 ├── stations.py      # GBFS live station information & status
 ├── ridership.py     # Historical ridership download & analysis
+├── map_viz.py       # Interactive HTML map of live station data
 ├── requirements.txt # Python dependencies
-├── data/            # Downloaded data files (gitignored)
+├── data/            # Downloaded data files & generated maps (gitignored)
 └── README.md
 ```
 

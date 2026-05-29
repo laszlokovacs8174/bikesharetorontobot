@@ -73,9 +73,9 @@ def main():
               f"({s.get('num_docks_available', 0)} free docks)")
 
     print("\n" + "=" * 54)
-    print("  Done!  Try:  python3 stations.py system")
-    print("            or  python3 stations.py search Union")
-    print("            or  python3 stations.py station 7033")
+    print("  Done!  Try:")
+    print("    python3 map_viz.py          -- interactive station map")
+    print("    python3 stations.py system  -- system snapshot")
     print("=" * 54)
 
 

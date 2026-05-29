@@ -3,6 +3,9 @@ data/
 *.zip
 *.xlsx
 
+# Generated map HTML
+*.html
+
 # Python
 __pycache__/
 *.py[cod]
