@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bikesharetorontobot"
+version = "1.0.0"
+description = "A Python toolbox for monitoring, analysing, and visualising Bike Share Toronto data"
+readme = "README.md"
+requires-python = ">=3.8"
+license = "MIT"
+dependencies = [
+    "requests>=2.28.0",
+    "openpyxl>=3.1.0",
+    "folium>=0.15.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["bikesharetorontobot*"]
+
+[tool.setuptools.package-data]
+"bikesharetorontobot" = ["py.typed"]
+
+[project.urls]
+"Source" = "https://github.com/user/bikesharetorontobot"
+"Issues" = "https://github.com/user/bikesharetorontobot/issues"

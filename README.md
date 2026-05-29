@@ -15,11 +15,14 @@ Pulls from two City of Toronto Open Data datasets:
 # Install dependencies
 pip install -r requirements.txt
 
+# Or install the package in editable mode (recommended)
+pip install -e .
+
 # See everything in action
 python3 main.py
 
-# Open an interactive live station map
-python3 map_viz.py
+# Or using the new package entry point
+python3 -m bikesharetorontobot
 ```
 
 ## Requirements
@@ -29,34 +32,25 @@ python3 map_viz.py
 - [openpyxl](https://pypi.org/project/openpyxl/) — XLSX parsing (2014–2016 ridership data)
 - [folium](https://pypi.org/project/folium/) — interactive map visualisation
 
-## Modules
+## Usage
 
-### `main.py` — Bot entry point
-
-Combines a live system snapshot with a historical ridership sample:
+### Full report (live snapshot + historical sample)
 
 ```bash
 python3 main.py
+# or
+python3 -m bikesharetorontobot
 ```
 
-### `map_viz.py` — Interactive station map
+### Interactive station map
 
 Generates a standalone HTML map of all 1,000+ Bike Share Toronto stations,
 coloured by real-time availability and superimposed on Toronto.
 
-**Toggle between two views:**
-- **🔍 Looking for a bike** — stations coloured by bike availability (green = plenty, red = empty)
-- **🅿️ Looking for a dock** — stations coloured by free dock availability (green = lots of free docks, red = full)
-
 ```bash
-# Generate and open in browser
-python3 map_viz.py
-
-# Save without auto-open
-python3 map_viz.py --no-browser
-
-# Custom output path
-python3 map_viz.py -o ~/Desktop/todays_map.html
+python3 -m bikesharetorontobot map
+python3 -m bikesharetorontobot map --no-browser
+python3 -m bikesharetorontobot map -o ~/Desktop/todays_map.html
 ```
 
 **Map features**
@@ -72,26 +66,24 @@ python3 map_viz.py -o ~/Desktop/todays_map.html
 | Legend | Updates automatically when you switch views |
 | System card | Top-left overlay with total bikes, docks, utilization |
 
-### `stations.py` — Live station data (GBFS)
-
-Fetches real-time data from the General Bikeshare Feed Specification.
+### Live station data (GBFS)
 
 ```bash
 # System-wide snapshot
-python3 stations.py system
+python3 -m bikesharetorontobot stations system
 
 # Search stations by name or address
-python3 stations.py search "Union Station"
-python3 stations.py search "Spadina"
+python3 -m bikesharetorontobot stations search "Union Station"
+python3 -m bikesharetorontobot stations search "Spadina"
 
 # Details for a specific station
-python3 stations.py station 7033
+python3 -m bikesharetorontobot stations station 7033
 ```
 
 **Key functions:**
 
 ```python
-from stations import (
+from bikesharetorontobot.models.station import (
     fetch_all_stations,      # dict[station_id, merged info + status]
     system_summary,          # high-level system statistics
     find_station,            # search by name/address substring
@@ -99,27 +91,27 @@ from stations import (
 )
 ```
 
-### `ridership.py` — Historical ridership data
-
-Downloads and parses trip data from the Open Data portal.
+### Historical ridership data
 
 ```bash
 # Download a year's data
-python3 ridership.py download 2025
+python3 -m bikesharetorontobot ridership download 2025
 
 # Summarise a year
-python3 ridership.py summary 2025
+python3 -m bikesharetorontobot ridership summary 2025
 
 # Quick peek (first N rows)
-python3 ridership.py summary 2025 --sample 5000
+python3 -m bikesharetorontobot ridership summary 2025 --sample 5000
 ```
 
 **Key functions:**
 
 ```python
-from ridership import (
+from bikesharetorontobot.api.ridership import (
     list_available_years,    # [2014, 2015, ..., 2026]
     download_ridership_data,  # download ZIP/XLSX to data/
+)
+from bikesharetorontobot.models.trip import (
     load_ridership,           # list[dict] — rows as dictionaries
     ridership_summary,        # total_trips, members, casual, avg duration
 )
@@ -129,12 +121,35 @@ from ridership import (
 
 ```
 bikesharetorontobot/
-├── main.py          # Entry point — live snapshot + historical summary
-├── stations.py      # GBFS live station info and availability
-├── ridership.py     # Historical ridership data download & analysis
-├── map_viz.py       # Interactive folium map of live station data
-├── requirements.txt # Python dependencies
-├── data/            # Downloaded datasets & generated maps (gitignored)
+├── bikesharetorontobot/          # Main Python package
+│   ├── __init__.py               # Package metadata
+│   ├── __main__.py               # python3 -m entry point
+│   ├── config.py                 # Central configuration (URLs, paths, constants)
+│   ├── api/                      # Network layer
+│   │   ├── __init__.py
+│   │   ├── gbfs.py               # GBFS live feed fetching
+│   │   └── ridership.py          # Ridership data downloader
+│   ├── models/                   # Data models & business logic
+│   │   ├── __init__.py
+│   │   ├── station.py            # Station data merging, search, summary
+│   │   └── trip.py               # Trip loading, parsing, summary
+│   ├── viz/                      # Visualisation
+│   │   ├── __init__.py
+│   │   ├── map_viz.py            # Interactive HTML map generation
+│   │   └── colours.py            # Colour helpers for map markers
+│   └── cli/                      # Command-line interfaces
+│       ├── __init__.py
+│       ├── report.py             # Full system report (default behaviour)
+│       ├── stations_cli.py       # stations subcommand
+│       ├── ridership_cli.py      # ridership subcommand
+│       └── map_cli.py            # map subcommand
+├── main.py                       # Legacy entry point (delegates to package)
+├── stations.py                   # Legacy wrapper (delegates to package)
+├── ridership.py                  # Legacy wrapper (delegates to package)
+├── map_viz.py                    # Legacy wrapper (delegates to package)
+├── pyproject.toml                # Build config (pip install -e .)
+├── requirements.txt              # Python dependencies
+├── data/                         # Downloaded datasets & generated maps (gitignored)
 └── README.md
 ```
 
@@ -166,7 +181,7 @@ Bike Share Toronto's GBFS root:
 | `User_Type` | text | `Member` (annual pass) or `Casual` (24/72 hr pass) |
 | `Bike_Model` | text | Bike model name |
 
-> **Older formats:** 2014–2015 uses an aggregated schema with `Casual`/`Registered`/`Total` columns. 2016 uses per-trip XLSX with slightly different column names. Both are handled automatically by `ridership.py`.
+> **Older formats:** 2014–2015 uses an aggregated schema with `Casual`/`Registered`/`Total` columns. 2016 uses per-trip XLSX with slightly different column names. Both are handled automatically.
 
 ### Station schema (GBFS)
 
