@@ -19,9 +19,6 @@ pip install -r requirements.txt
 pip install -e .
 
 # See everything in action
-python3 main.py
-
-# Or using the new package entry point
 python3 -m bikesharetorontobot
 ```
 
@@ -37,8 +34,6 @@ python3 -m bikesharetorontobot
 ### Full report (live snapshot + historical sample)
 
 ```bash
-python3 main.py
-# or
 python3 -m bikesharetorontobot
 ```
 
@@ -143,10 +138,6 @@ bikesharetorontobot/
 │       ├── stations_cli.py       # stations subcommand
 │       ├── ridership_cli.py      # ridership subcommand
 │       └── map_cli.py            # map subcommand
-├── main.py                       # Legacy entry point (delegates to package)
-├── stations.py                   # Legacy wrapper (delegates to package)
-├── ridership.py                  # Legacy wrapper (delegates to package)
-├── map_viz.py                    # Legacy wrapper (delegates to package)
 ├── pyproject.toml                # Build config (pip install -e .)
 ├── requirements.txt              # Python dependencies
 ├── data/                         # Downloaded datasets & generated maps (gitignored)
