@@ -7,6 +7,14 @@ This was the original behaviour of ``main.py``.
 from datetime import datetime, timezone
 
 from ..api.ridership import list_available_years
+from ..services.station_service import (
+    fetch_all_stations as fetch_all_stations,
+    system_summary as system_summary,
+)
+from ..services.trip_service import (
+    load_ridership as load_ridership,
+    ridership_summary as ridership_summary,
+)
 
 
 def run() -> None:
@@ -86,3 +94,4 @@ def run() -> None:
     print("    python3 -m bikesharetorontobot stations     -- station tools")
     print("    python3 -m bikesharetorontobot ridership    -- ridership tools")
     print("=" * 54)
+
