@@ -77,7 +77,7 @@ This uses your browser's built-in **Geolocation API** (uses GPS on phones). Work
 
 ### Map server
 
-The `map serve` command starts a lightweight HTTP server so you can access the map from any device on your network:
+The `map serve` command starts a lightweight HTTP server so you can access the map from any device on your network. The map **auto-updates every 30 seconds** by polling a JSON endpoint, so station availability refreshes without reloading the page.
 
 ```bash
 # Serve on your local network (default)
@@ -90,6 +90,7 @@ python3 -m bikesharetorontobot map serve --tunnel
 You'll see URLs printed:
 - **Local** — http://127.0.0.1:8080 (your machine only)
 - **Network** — http://192.168.x.x:8080 (any device on your Wi-Fi)
+- **API** — http://127.0.0.1:8080/api/stations (JSON data feed)
 - **Public** (with `--tunnel`) — https://xxxx.ngrok.io (anywhere, even cellular)
 
 ---

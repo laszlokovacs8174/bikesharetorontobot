@@ -9,6 +9,10 @@ Generates a standalone HTML page with three toggleable views:
 Also includes a 📍 Find me button (bottom-right) that uses the browser's
 Geolocation API to show your current position on the map with a blue dot
 and accuracy circle. The map follows you as you move — tap again to stop.
+
+When served via ``serve_map()``, the map auto-updates every 30 seconds by
+polling a ``/api/stations`` JSON endpoint on the same server, so station
+status refreshes without a full page reload.
 """
 
 import json
@@ -25,6 +29,97 @@ from ..services.station_service import (
 )
 from .._config import DATA_DIR
 from .colours import bike_colour, dock_colour, ebike_colour, OFFLINE
+
+
+API_ENDPOINT = "/api/stations"
+
+
+def build_station_json() -> tuple[str, str, dict]:
+    """
+    Fetch fresh station data and return:
+        - json_data (str): JSON string for the /api/stations endpoint
+        - timestamp_str (str): human-readable timestamp
+        - summary (dict): system summary
+    """
+    stations = fetch_all_stations()
+    summary = fetch_system_summary()
+    timestamp_str = datetime.now(ZoneInfo("America/Toronto")).strftime(
+        "%Y-%m-%d %H:%M:%S %Z"
+    )
+
+    marker_data = []
+    for sid, s in stations.items():
+        if s.lat is None or s.lon is None:
+            continue
+
+        name = s.name or "?"
+        capacity = s.capacity or 1
+        bikes = s.num_bikes_available
+        docks = s.num_docks_available
+        mechanical = s.num_mechanical
+        ebike = s.num_ebike
+        disabled_bikes = s.num_bikes_disabled
+        groups = ", ".join(s.groups)
+        online = s.is_online
+        last_str = (
+            datetime.fromtimestamp(s.last_reported, tz=ZoneInfo("America/Toronto")).strftime("%H:%M %Z")
+            if s.last_reported
+            else "N/A"
+        )
+
+        bike_ratio = s.bike_ratio
+        ebike_ratio = s.ebike_ratio
+        radius = max(4, min(capacity / 2, 30))
+        tooltip = f"{name} — {bikes} bikes / {docks} docks"
+
+        popup_html = f"""
+        <div style="font-family:sans-serif;font-size:13px;min-width:200px;">
+            <b>{name}</b><br>
+            <span style="color:#666;font-size:11px;">ID: {sid}</span>
+            <hr style="margin:4px 0;">
+            <table>
+                <tr><td>🚲 Bikes available</td><td><b>{bikes}</b></td></tr>
+                <tr><td>&nbsp;&nbsp;└ Mechanical</td><td>{mechanical}</td></tr>
+                <tr><td>&nbsp;&nbsp;└ E-bike</td><td>{ebike}</td></tr>
+                <tr><td>🅿️ Free docks</td><td><b>{docks}</b> / {capacity}</td></tr>
+                <tr><td>⚠️ Disabled bikes</td><td>{disabled_bikes}</td></tr>
+                <tr><td>📍 Groups</td><td>{groups}</td></tr>
+                <tr><td>🕐 Last updated</td><td>{last_str}</td></tr>
+            </table>
+        </div>
+        """.strip()
+
+        marker_data.append({
+            "lat": s.lat,
+            "lon": s.lon,
+            "radius": radius,
+            "online": online,
+            "bike_ratio": bike_ratio,
+            "ebike_ratio": ebike_ratio,
+            "bike_colour": bike_colour(bike_ratio) if online else OFFLINE,
+            "dock_colour": dock_colour(bike_ratio) if online else OFFLINE,
+            "ebike_colour": ebike_colour(ebike_ratio) if online else OFFLINE,
+            "popup": popup_html,
+            "tooltip": tooltip,
+        })
+
+    json_data = json.dumps({
+        "timestamp": timestamp_str,
+        "stations": marker_data,
+        "summary": {
+            "total_stations": summary["total_stations"],
+            "total_bikes_available": summary["total_bikes_available"],
+            "mechanical_bikes": summary["mechanical_bikes"],
+            "ebikes": summary["ebikes"],
+            "total_docks_available": summary["total_docks_available"],
+            "utilization_pct": summary["utilization_pct"],
+            "empty_stations": summary["empty_stations"],
+            "full_stations": summary["full_stations"],
+        },
+    })
+
+    print(f"[INFO] Preparing {len(marker_data)} stations ...")
+    return json_data, timestamp_str, summary
 
 
 def generate_station_map(
@@ -54,7 +149,7 @@ def generate_station_map(
         return ""
 
     print("[INFO] Fetching live station data ...")
-    html, summary, timestamp_str = _build_map_html()
+    html = _build_map_html(auto_update=False)
 
     # ── Save ──────────────────────────────────────────────
     if output_path is None:
@@ -64,7 +159,6 @@ def generate_station_map(
 
     Path(output_path).write_text(html, encoding="utf-8")
     print(f"[INFO] Map saved → {output_path}")
-    print(f"[INFO] {summary['total_stations']} stations plotted")
 
     if open_in_browser:
         print("[INFO] Opening in browser ...")
@@ -73,108 +167,143 @@ def generate_station_map(
     return output_path
 
 
-def _build_map_html() -> tuple[str, dict, str]:
+def _build_map_html(auto_update: bool = False, api_endpoint: str = "") -> str:
     """
-    Build and return (html_str, summary_dict, timestamp_str).
+    Build and return the complete HTML page as a string.
 
-    The HTML includes:
-    - Leaflet map with CartoDB tiles
-    - Three toggleable station views (bikes / docks / e-bikes)
-    - Dynamic legend that updates with view changes
-    - Live system summary card
-    - 📍 Find me button using browser Geolocation API
-      (blue dot, accuracy circle, auto-follow on move)
-
-    Separated so both generate_station_map() and serve_map()
-    can reuse the same rendering logic.
+    Parameters
+    ----------
+    auto_update : bool
+        If True, include JS polling logic that re-fetches station data
+        from ``api_endpoint`` every 30 seconds.
+    api_endpoint : str
+        The URL path (e.g. "/api/stations") to poll for fresh data.
+        Only used when ``auto_update`` is True.
     """
-    stations = fetch_all_stations()
-    summary = fetch_system_summary()
-    timestamp_str = datetime.now(ZoneInfo("America/Toronto")).strftime(
-        "%Y-%m-%d %H:%M:%S %Z"
-    )
+    json_data, timestamp_str, summary = build_station_json()
+    data = json.loads(json_data)
 
-    # ── Build marker data ────────────────────────────────────
-    marker_data = []
-    for sid, s in stations.items():
-        if s.lat is None or s.lon is None:
-            continue
-
-        name = s.name or "?"
-        capacity = s.capacity or 1
-        bikes = s.num_bikes_available
-        docks = s.num_docks_available
-        mechanical = s.num_mechanical
-        ebike = s.num_ebike
-        disabled_bikes = s.num_bikes_disabled
-        groups = ", ".join(s.groups)
-        online = s.is_online
-        last_str = (
-            datetime.fromtimestamp(s.last_reported, tz=ZoneInfo("America/Toronto")).strftime(
-                "%H:%M %Z"
-            )
-            if s.last_reported
-            else "N/A"
-        )
-
-        popup_html = f"""
-        <div style="font-family:sans-serif;font-size:13px;min-width:200px;">
-            <b>{name}</b><br>
-            <span style="color:#666;font-size:11px;">ID: {sid}</span>
-            <hr style="margin:4px 0;">
-            <table>
-                <tr><td>🚲 Bikes available</td><td><b>{bikes}</b></td></tr>
-                <tr><td>&nbsp;&nbsp;└ Mechanical</td><td>{mechanical}</td></tr>
-                <tr><td>&nbsp;&nbsp;└ E-bike</td><td>{ebike}</td></tr>
-                <tr><td>🅿️ Free docks</td><td><b>{docks}</b> / {capacity}</td></tr>
-                <tr><td>⚠️ Disabled bikes</td><td>{disabled_bikes}</td></tr>
-                <tr><td>📍 Groups</td><td>{groups}</td></tr>
-                <tr><td>🕐 Last updated</td><td>{last_str}</td></tr>
-            </table>
-        </div>
-        """
-
-        radius = max(4, min(capacity / 2, 30))
-        bike_ratio = s.bike_ratio
-        ebike_ratio = s.ebike_ratio
-        tooltip = f"{name} — {bikes} bikes / {docks} docks"
-
-        marker_data.append(
-            {
-                "lat": s.lat,
-                "lon": s.lon,
-                "radius": radius,
-                "online": online,
-                "bike_ratio": bike_ratio,
-                "ebike_ratio": ebike_ratio,
-                "popup": popup_html,
-                "tooltip": tooltip,
-            }
-        )
-
-    print(f"[INFO] Preparing {len(marker_data)} stations ...")
-
-    # ── Build data arrays for JS ─────────────────────────────
+    # ── Build initial JS data arrays (from the snapshot) ────
     colours_bike = "[" + ",".join(
         f"[{d['lat']},{d['lon']},{d['radius']},"
-        f"'{bike_colour(d['bike_ratio']) if d['online'] else OFFLINE}',"
+        f"'{d['bike_colour']}',"
         f"{json.dumps(d['popup'])},{json.dumps(d['tooltip'])}]"
-        for d in marker_data
+        for d in data["stations"]
     ) + "]"
 
     colours_dock = "[" + ",".join(
         f"[{d['lat']},{d['lon']},{d['radius']},"
-        f"'{dock_colour(d['bike_ratio']) if d['online'] else OFFLINE}',"
+        f"'{d['dock_colour']}',"
         f"{json.dumps(d['popup'])},{json.dumps(d['tooltip'])}]"
-        for d in marker_data
+        for d in data["stations"]
     ) + "]"
 
     colours_ebike = "[" + ",".join(
         f"[{d['lat']},{d['lon']},{d['radius']},"
-        f"'{ebike_colour(d['ebike_ratio']) if d['online'] else OFFLINE}',"
+        f"'{d['ebike_colour']}',"
         f"{json.dumps(d['popup'])},{json.dumps(d['tooltip'])}]"
-        for d in marker_data
+        for d in data["stations"]
     ) + "]"
+
+    summary_data = summary
+
+    # ── Build auto-update JS snippet (only when serving) ────
+    auto_update_js = ""
+    auto_update_html = ""
+    if auto_update and api_endpoint:
+        auto_update_html = """
+  <div id="auto-update-indicator" style="margin-top:4px;font-size:10px;color:#999;">
+    <span class="live-indicator"></span> Live — updates every 30s
+  </div>"""
+        auto_update_js = f"""
+// ---- Auto-update: poll server for fresh data every 30s ----
+var API_ENDPOINT = '{api_endpoint}';
+var POLL_INTERVAL_MS = 30000;
+var pollTimer = null;
+
+function refreshFromServer() {{
+    fetch(API_ENDPOINT)
+        .then(function(r) {{ return r.json(); }})
+        .then(function(data) {{
+            updateMapData(data);
+        }})
+        .catch(function(err) {{
+            console.warn('Auto-update fetch failed:', err);
+        }});
+}}
+
+function updateMapData(data) {{
+    // Update summary card
+    var s = data.summary;
+    document.getElementById('summary-content').innerHTML =
+        'Stations: <b>' + s.total_stations + '</b><br>' +
+        'Bikes: <b>' + s.total_bikes_available.toLocaleString() + '</b>' +
+        ' (' + s.mechanical_bikes + 'm / ' + s.ebikes + 'e)<br>' +
+        'Free docks: <b>' + s.total_docks_available.toLocaleString() + '</b><br>' +
+        'Utilization: <b>' + s.utilization_pct + '%</b><br>' +
+        'Empty: <span style="color:#d9534f;">' + s.empty_stations + '</span>' +
+        ' / Full: <span style="color:#5cb85c;">' + s.full_stations + '</span>';
+
+    // Update timestamp
+    document.getElementById('summary-timestamp').textContent = data.timestamp;
+
+    // Rebuild marker data arrays
+    var newBikeData = data.stations.map(function(d) {{
+        return [d.lat, d.lon, d.radius, d.bike_colour, d.popup, d.tooltip];
+    }});
+    var newDockData = data.stations.map(function(d) {{
+        return [d.lat, d.lon, d.radius, d.dock_colour, d.popup, d.tooltip];
+    }});
+    var newEbikeData = data.stations.map(function(d) {{
+        return [d.lat, d.lon, d.radius, d.ebike_colour, d.popup, d.tooltip];
+    }});
+
+    // Clear and rebuild each layer
+    function rebuildLayer(layer, newData) {{
+        layer.clearLayers();
+        newData.forEach(function(d) {{
+            var marker = L.circleMarker([d[0], d[1]], {{
+                radius: d[2],
+                color: d[3],
+                fillColor: d[3],
+                fillOpacity: 0.7,
+                weight: 1,
+            }}).bindPopup(d[4]).bindTooltip(d[5]);
+            layer.addLayer(marker);
+        }});
+    }}
+
+    rebuildLayer(bikeLayer, newBikeData);
+    rebuildLayer(dockLayer, newDockData);
+    rebuildLayer(ebikeLayer, newEbikeData);
+
+    // Update the global data arrays so layer toggling picks up new colours
+    bikeData = newBikeData;
+    dockData = newDockData;
+    ebikeData = newEbikeData;
+}}
+
+function startAutoUpdate() {{
+    if (pollTimer) clearInterval(pollTimer);
+    pollTimer = setInterval(refreshFromServer, POLL_INTERVAL_MS);
+}}
+
+function stopAutoUpdate() {{
+    if (pollTimer) {{
+        clearInterval(pollTimer);
+        pollTimer = null;
+    }}
+}}
+
+// Pause polling when tab is hidden
+document.addEventListener('visibilitychange', function() {{
+    if (document.hidden) {{
+        stopAutoUpdate();
+    }} else {{
+        startAutoUpdate();
+    }}
+}});
+"""
 
     # ── Render the HTML template ─────────────────────────────
     html = f"""<!DOCTYPE html>
@@ -200,6 +329,15 @@ def _build_map_html() -> tuple[str, dict, str]:
     box-shadow: 0 2px 8px rgba(0,0,0,0.2); font-family: sans-serif;
     font-size: 13px; max-width: 280px;
   }}
+  .live-indicator {{
+    display: inline-block; width: 8px; height: 8px;
+    border-radius: 50%; background: #4caf50;
+    margin-right: 4px; animation: pulse-dot 2s infinite;
+  }}
+  @keyframes pulse-dot {{
+    0%, 100% {{ opacity: 1; }}
+    50% {{ opacity: 0.3; }}
+  }}
   .locate-btn {{
     position: fixed; bottom: 170px; right: 14px; z-index: 9999;
     background: white; border: 2px solid rgba(0,0,0,0.2);
@@ -224,15 +362,18 @@ def _build_map_html() -> tuple[str, dict, str]:
 
 <div class="summary-card">
   <b>🚲 Bike Share Toronto</b><br>
-  <span style="font-size:11px;color:#666;">{timestamp_str}</span>
+  <span id="summary-timestamp" style="font-size:11px;color:#666;">{timestamp_str}</span>
   <hr style="margin:6px 0;">
-  Stations: <b>{summary['total_stations']}</b><br>
-  Bikes: <b>{summary['total_bikes_available']:,}</b>
-    ({summary['mechanical_bikes']}m / {summary['ebikes']}e)<br>
-  Free docks: <b>{summary['total_docks_available']:,}</b><br>
-  Utilization: <b>{summary['utilization_pct']}%</b><br>
-  Empty: <span style="color:#d9534f;">{summary['empty_stations']}</span>
-         / Full: <span style="color:#5cb85c;">{summary['full_stations']}</span>
+  <div id="summary-content">
+    Stations: <b>{summary['total_stations']}</b><br>
+    Bikes: <b>{summary['total_bikes_available']:,}</b>
+      ({summary['mechanical_bikes']}m / {summary['ebikes']}e)<br>
+    Free docks: <b>{summary['total_docks_available']:,}</b><br>
+    Utilization: <b>{summary['utilization_pct']}%</b><br>
+    Empty: <span style="color:#d9534f;">{summary['empty_stations']}</span>
+           / Full: <span style="color:#5cb85c;">{summary['full_stations']}</span>
+  </div>
+  {auto_update_html}
 </div>
 
 <div class="legend-card" id="legend">
@@ -336,8 +477,18 @@ function updateLegend(name) {{
     }}
 }}
 
+// Track current view for auto-update consistency
+var currentView = 'bike';
+
 map.on('baselayerchange', function(e) {{
     updateLegend(e.name);
+    if (e.name && e.name.indexOf('dock') > -1) {{
+        currentView = 'dock';
+    }} else if (e.name && e.name.indexOf('e-bike') > -1) {{
+        currentView = 'ebike';
+    }} else {{
+        currentView = 'bike';
+    }}
 }});
 
 // ---- Scale ----
@@ -483,11 +634,19 @@ locateBtn.addEventListener('click', function() {{
         startWatching();
     }}
 }});
+
+// ---- Auto-update (polling) ----
+{auto_update_js}
+
+// Start polling on page load if enabled
+if (typeof startAutoUpdate === 'function') {{
+    startAutoUpdate();
+}}
 </script>
 </body>
 </html>"""
 
-    return html, summary, timestamp_str
+    return html
 
 
 def serve_map(
@@ -517,7 +676,7 @@ def serve_map(
         return
 
     print("[INFO] Fetching live station data ...")
-    html, summary, timestamp_str = _build_map_html()
+    html = _build_map_html(auto_update=True, api_endpoint=API_ENDPOINT)
 
     # ── Save a copy to data/ too ──────────────────────────
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -531,12 +690,23 @@ def serve_map(
 
     class MapHandler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
-            self.end_headers()
-            self.wfile.write(html.encode("utf-8"))
+            if self.path == API_ENDPOINT:
+                # ── JSON endpoint for auto-update polling ──
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+                self.end_headers()
+                json_data, _, _ = build_station_json()
+                self.wfile.write(json_data.encode("utf-8"))
+            else:
+                # ── Serve the HTML page ──
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+                self.end_headers()
+                self.wfile.write(html.encode("utf-8"))
 
         def log_message(self, format, *args):
             print(f"[HTTP] {self.address_string()} - {format % args}")
@@ -575,6 +745,7 @@ def serve_map(
     print("=" * 60)
     print(f"  Local:    http://127.0.0.1:{port}")
     print(f"  Network:  http://{local_ip}:{port}")
+    print(f"  API:      http://127.0.0.1:{port}{API_ENDPOINT} (auto-update feed)")
     if public_url:
         print(f"  🌐 Public:  {public_url}")
         print()
