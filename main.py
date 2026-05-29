@@ -80,8 +80,10 @@ def main():
 
     print("\n" + "=" * 54)
     print("  Done!  Try:")
-    print("    python3 map_viz.py          -- interactive station map")
+    print("    python3 map_viz.py          -- interactive station map (bike/dock toggle)")
     print("    python3 stations.py system  -- system snapshot")
+    print("    python3 stations.py search  -- find a station by name")
+    print("    python3 ridership.py summary 2025 -- historical trip data")
     print("=" * 54)
 
 

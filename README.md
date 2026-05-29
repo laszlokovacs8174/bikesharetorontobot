@@ -44,6 +44,10 @@ python3 main.py
 Generates a standalone HTML map of all 1,000+ Bike Share Toronto stations,
 coloured by real-time availability and superimposed on Toronto.
 
+**Toggle between two views:**
+- **🔍 Looking for a bike** — stations coloured by bike availability (green = plenty, red = empty)
+- **🅿️ Looking for a dock** — stations coloured by free dock availability (green = lots of free docks, red = full)
+
 ```bash
 # Generate and open in browser
 python3 map_viz.py
@@ -55,18 +59,18 @@ python3 map_viz.py --no-browser
 python3 map_viz.py -o ~/Desktop/todays_map.html
 ```
 
-**Map legend**
+**Map features**
 
-| Colour | Meaning |
+| Feature | Description |
 |---|---|
-| 🟢 Green | Plenty of bikes available (> 60% of capacity) |
-| 🟡 Amber | Moderate availability (20–60%) |
-| 🔴 Red | Nearly empty (< 20% bikes) |
-| ⚪ Grey | Station offline or not renting |
-
-Circle size is proportional to station capacity. Click any station for a
-popup with live details (bikes, docks, e-bikes, disabled bikes, last updated).
-A system summary card and legend are overlaid on the map.
+| Colour (bike view) | Green 🟢 = plenty, Amber 🟡 = some, Red 🔴 = few/empty |
+| Colour (dock view) | Green 🟢 = plenty of docks, Amber 🟡 = some, Red 🔴 = few left |
+| Grey ⚪ | Station offline / not renting |
+| Circle size | Proportional to station capacity |
+| Click popup | Live details: bikes, docks, e‑bikes, disabled bikes, last updated |
+| Layer toggle | Radio buttons in top-right corner to switch bike/dock view |
+| Legend | Updates automatically when you switch views |
+| System card | Top-left overlay with total bikes, docks, utilization |
 
 ### `stations.py` — Live station data (GBFS)
 
