@@ -1,19 +1,15 @@
 # Bike Share Toronto Bot
 
-A bot for monitoring, downloading, and analysing [Bike Share Toronto](https://bikesharetoronto.com/) ridership data from the [City of Toronto Open Data portal](https://open.toronto.ca/dataset/bike-share-toronto-ridership-data/).
+A bot for monitoring, downloading, and analysing [Bike Share Toronto](https://bikesharetoronto.com/) data.
 
-## Features
+Integrates two datasets from the [City of Toronto Open Data portal](https://open.toronto.ca/):
 
-- **Download** historical ridership data (2014–2026) directly from the open data portal
-- **Parse** both older XLSX (2014–2016) and newer ZIP/CSV (2017+) formats automatically
-- **Summarise** ridership stats: total trips, member vs casual breakdown, average trip duration
-- Case-insensitive column handling — works with varying CSV headers across different years
+| Dataset | Description | Refresh |
+|---|---|---|
+| [Ridership Data](https://open.toronto.ca/dataset/bike-share-toronto-ridership-data/) | Historical trip data (2014–2026) | Monthly |
+| [Bike Share Toronto (GBFS)](https://open.toronto.ca/dataset/bike-share-toronto/) | Real-time station locations & live availability | Real-time |
 
 ## Requirements
-
-- Python 3.8+
-- [requests](https://pypi.org/project/requests/) — HTTP downloads
-- [openpyxl](https://pypi.org/project/openpyxl/) — XLSX parsing (for 2014–2016 data)
 
 ```bash
 pip install -r requirements.txt
@@ -21,53 +17,94 @@ pip install -r requirements.txt
 
 ## Usage
 
-### Quick summary (latest year sample)
+### Run the bot (historical + live snapshot)
 
 ```bash
 python3 main.py
 ```
 
-### Download data for a specific year
+### Live station data (`stations.py`)
 
 ```bash
-python3 ridership.py download 2024
+# System-wide snapshot
+python3 stations.py system
+
+# Search stations by name
+python3 stations.py search Union
+python3 stations.py search "Spadina"
+
+# Live info for a specific station by ID
+python3 stations.py station 7033
 ```
 
-### Summarise a year's data
+### Historical ridership data (`ridership.py`)
 
 ```bash
-# Full year
+# Download data for a specific year
+python3 ridership.py download 2024
+
+# Summarise a year
 python3 ridership.py summary 2024
 
 # Quick peek (first 1000 rows)
 python3 ridership.py summary 2024 --sample 1000
 ```
 
-### As a library in your own code
+### As a library
 
 ```python
 from ridership import load_ridership, ridership_summary
+from stations import fetch_all_stations, system_summary, find_station
 
+# Historical
 rows = load_ridership(2025, max_rows=5000)
 summary = ridership_summary(rows)
 
-print(f"Trips: {summary['total_trips']:,}")
-print(f"Members: {summary['members']:,}")
-print(f"Casual: {summary['casual']:,}")
-print(f"Avg duration: {summary['avg_duration_minutes']} min")
+# Live
+live = system_summary()
+stations = fetch_all_stations()
+union = find_station(stations, "Union")
 ```
 
-## Data source
+## Data source details
 
-| Detail | Info |
+### GBFS Live Feed
+
+The live station data uses the [General Bikeshare Feed Specification](https://github.com/NABSA/gbfs):
+
+| Feed | URL |
 |---|---|
-| Dataset | Bike Share Toronto Ridership Data |
-| Publisher | Toronto Parking Authority |
-| Licence | [Open Government Licence – Toronto](https://open.toronto.ca/open-data-licence/) |
-| Portal | [open.toronto.ca](https://open.toronto.ca/dataset/bike-share-toronto-ridership-data/) |
-| Refresh rate | Monthly |
+| GBFS discovery | `https://tor.publicbikesystem.net/ube/gbfs/v1/en` |
+| Station information | `station_information` — names, locations, capacities |
+| Station status | `station_status` — real-time bike/dock counts |
 
-### Schema (2017+ CSV)
+### Schema (GBFS station_information)
+
+| Field | Description |
+|---|---|
+| `station_id` | Unique station identifier |
+| `name` | Station name (intersection / landmark) |
+| `lat` / `lon` | Coordinates |
+| `address` | Street address |
+| `capacity` | Total docking points |
+| `physical_configuration` | REGULAR, VAULT, ELECTRICBIKESTATION, SMARTMAPFRAME |
+| `is_charging_station` | Whether it has e-bike charging |
+| `groups` | Neighbourhood / district tags |
+
+### Schema (GBFS station_status)
+
+| Field | Description |
+|---|---|
+| `num_bikes_available` | Total bikes currently at the station |
+| `num_bikes_available_types` | Breakdown: `mechanical` and `ebike` |
+| `num_docks_available` | Free docking points |
+| `num_bikes_disabled` | Broken / unrideable bikes |
+| `num_docks_disabled` | Broken docks |
+| `status` | IN_SERVICE, etc. |
+| `is_renting` / `is_returning` | Whether the station can rent/return |
+| `last_reported` | Unix timestamp of last update |
+
+### Schema (Ridership CSV — 2017+)
 
 | Column | Description |
 |---|---|
@@ -83,4 +120,20 @@ print(f"Avg duration: {summary['avg_duration_minutes']} min")
 | `User_Type` | `Member` (annual pass) or `Casual` (24/72 hr pass) |
 | `Bike_Model` | Bike model name |
 
-> **Note:** 2014–2015 data uses an older schema with aggregated counts per route and separate `Casual`/`Registered`/`Total` columns. 2016 data (XLSX) uses a per-trip format but with slightly different column naming.
+> **Note:** 2014–2015 uses older schema with aggregated counts. 2016 uses per-trip XLSX with slightly different column naming.
+
+Project structure
+
+```
+bikesharetorontobot/
+├── main.py          # Bot entry point — combines live + historical data
+├── stations.py      # GBFS live station information & status
+├── ridership.py     # Historical ridership download & analysis
+├── requirements.txt # Python dependencies
+├── data/            # Downloaded data files (gitignored)
+└── README.md
+```
+
+## Licence
+
+Data: [Open Government Licence – Toronto](https://open.toronto.ca/open-data-licence/)
