@@ -36,6 +36,11 @@ python3 -m bikesharetorontobot [command] [options]
 | `ridership download <year>` | Download historical trip data for a year (2014–2026) |
 | `ridership summary <year>` | Summarise trips for a year |
 | `ridership summary <year> --sample 5000` | Sample the first N trips for a quick peek |
+| **`ridership viz`** | **Interactive ridership charts by year (opens in browser)** |
+| `ridership viz --years 2022 2023 2024` | Charts for specific years only |
+| `ridership viz --sample 10000` | Sample a different number of trips per year |
+| `ridership viz -o ~/Desktop/charts.html` | Save charts to a custom path |
+| `ridership viz --no-browser` | Generate charts without opening browser |
 | **`map`** | **Interactive live station map (opens in browser)** |
 | `map -o ~/Desktop/map.html` | Save map to a custom path |
 | `map --no-browser` | Generate map without opening browser |
@@ -92,6 +97,42 @@ You'll see URLs printed:
 - **Network** — http://192.168.x.x:8080 (any device on your Wi-Fi)
 - **API** — http://127.0.0.1:8080/api/stations (JSON data feed)
 - **Public** (with `--tunnel`) — https://xxxx.ngrok.io (anywhere, even cellular)
+
+---
+
+## 📊 Ridership Visualisation
+
+The `ridership viz` command generates a standalone HTML page with interactive **Chart.js** charts comparing ridership across years.
+
+### Charts included
+
+| Chart | Description |
+|---|---|
+| 📊 Total Trips per Year | Bar chart showing trip volume over time |
+| 👥 Member vs Casual | Stacked bar chart breaking down members vs casual riders |
+| ⏱️ Average Trip Duration | Line chart showing how trip lengths have changed |
+
+### Data table
+
+A full data table accompanies the charts with all metrics per year — total trips, member/casual counts, percentages, and average durations.
+
+### Usage
+
+```bash
+# Generate charts for all years (samples 5000 trips per year)
+python3 -m bikesharetorontobot ridership viz
+
+# Generate for specific years
+python3 -m bikesharetorontobot ridership viz --years 2022 2023 2024
+
+# Sample more trips per year for better accuracy
+python3 -m bikesharetorontobot ridership viz --sample 20000
+
+# Save to a specific location
+python3 -m bikesharetorontobot ridership viz -o ~/Desktop/ridership.html
+```
+
+The chart page loads **Chart.js** from CDN (no extra Python dependencies needed) and opens automatically in your browser.
 
 ---
 
@@ -158,7 +199,8 @@ bikesharetorontobot/
     │   └── map_cli.py          # "map" subcommand
     └── viz/
         ├── colours.py          # Marker colour helpers
-        └── map_viz.py          # Interactive HTML map generator
+        ├── map_viz.py          # Interactive HTML map generator
+        └── ridership_viz.py    # Interactive ridership charts by year
 ```
 
 ---

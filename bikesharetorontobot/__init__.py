@@ -30,6 +30,7 @@ from .services.trip_service import (
     ridership_summary as ridership_summary,
 )
 from .viz.map_viz import generate_station_map as generate_station_map
+from .viz.ridership_viz import generate_ridership_charts as generate_ridership_charts
 from .api.ridership import (
     list_available_years as list_available_years,
     download_ridership_data as download_ridership_data,
@@ -40,3 +41,4 @@ from .models.station import (
     StationStatus as StationStatus,
 )
 from .models.trip import Trip as Trip
+
