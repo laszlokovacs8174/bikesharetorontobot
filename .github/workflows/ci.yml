@@ -55,3 +55,25 @@ jobs:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
       - run: pytest -m "network" -v
+
+  ci-success:
+    # Stable required check for branch protection: passes only when the
+    # Python matrix succeeded and the network job did not fail/abort.
+    name: ci-success
+    if: always()
+    needs: [test, network]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify required jobs
+        run: |
+          test_result="${{ needs.test.result }}"
+          network_result="${{ needs.network.result }}"
+          echo "test=$test_result network=$network_result"
+          if [ "$test_result" != "success" ]; then
+            echo "Test matrix did not succeed"
+            exit 1
+          fi
+          if [ "$network_result" != "success" ] && [ "$network_result" != "skipped" ]; then
+            echo "Network contract tests did not succeed"
+            exit 1
+          fi
