@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # Weekly live-data contract tests (GBFS schema, year-file availability).
+    - cron: "0 6 * * 1"
 
 jobs:
   test:
