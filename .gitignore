@@ -3,8 +3,9 @@ data/
 *.zip
 *.xlsx
 
-# Generated map HTML
-*.html
+# Generated map/chart pages (the default output directory is data/)
+# NOTE: do not ignore *.html globally — viz/templates/*.html are source files.
+data/*.html
 
 # Python
 __pycache__/
@@ -14,6 +15,14 @@ __pycache__/
 .eggs/
 dist/
 build/
+
+# Test / coverage artifacts
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.ruff_cache/
+.mypy_cache/
 
 # IDE
 .vscode/

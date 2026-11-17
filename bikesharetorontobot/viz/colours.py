@@ -33,26 +33,25 @@ def bike_colour(ratio: float) -> str:
     return NONE
 
 
-def dock_colour(ratio: float) -> str:
+def dock_colour(dock_ratio: float) -> str:
     """
-    Colour for 'looking for a dock' — low bikes/capacity = lots of free docks.
+    Colour for 'looking for a dock' — high free-dock ratio is good (green).
 
     Parameters
     ----------
-    ratio : float
-        ``num_bikes_available / capacity``
+    dock_ratio : float
+        ``num_docks_available / capacity`` (see ``Station.dock_ratio``).
 
     Returns
     -------
     str
         Hex colour string.
     """
-    free = 1.0 - ratio
-    if free >= 0.60:
+    if dock_ratio >= 0.60:
         return "#5cb85c"
-    if free >= 0.20:
+    if dock_ratio >= 0.20:
         return "#f0ad4e"
-    if free > 0:
+    if dock_ratio > 0:
         return "#d9534f"
     return NONE
 

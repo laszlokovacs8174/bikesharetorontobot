@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from bikesharetorontobot.viz.colours import (
-    OFFLINE,
     NONE,
+    OFFLINE,
     bike_colour,
     dock_colour,
     ebike_colour,
@@ -39,29 +39,38 @@ class TestBikeColour:
 
 
 class TestDockColour:
-    """Tests for the dock_colour function."""
+    """Tests for the dock_colour function (input is the free-dock ratio)."""
 
     def test_plenty_of_free_docks(self) -> None:
-        """free >= 0.60 should return green (i.e. bikes <= 0.40)."""
-        assert dock_colour(0.0) == "#5cb85c"   # 100% free
-        assert dock_colour(0.20) == "#5cb85c"  # 80% free
-        assert dock_colour(0.40) == "#5cb85c"  # 60% free
+        """>= 0.60 free docks should return green."""
+        for ratio in (0.60, 0.75, 1.0):
+            assert dock_colour(ratio) == "#5cb85c", f"Failed for ratio={ratio}"
 
     def test_some_free_docks(self) -> None:
-        """0.20 <= free < 0.60 should return orange (bikes 0.41–0.80)."""
-        assert dock_colour(0.50) == "#f0ad4e"  # 50% free (bikes 0.50 → free 0.50)
-        assert dock_colour(0.60) == "#f0ad4e"  # 40% free (bikes 0.60 → free 0.40)
-        # Avoid 0.80 due to floating point (1.0 - 0.80 = 0.199999... < 0.20)
-        assert dock_colour(0.79) == "#f0ad4e"  # 21% free (bikes 0.79 → free 0.21)
+        """0.20 <= free docks < 0.60 should return orange."""
+        for ratio in (0.20, 0.50, 0.59):
+            assert dock_colour(ratio) == "#f0ad4e", f"Failed for ratio={ratio}"
 
     def test_few_free_docks(self) -> None:
-        """0 < free < 0.20 should return red (bikes 0.81–0.99)."""
-        assert dock_colour(0.90) == "#d9534f"  # 10% free
-        assert dock_colour(0.99) == "#d9534f"  # 1% free
+        """0 < free docks < 0.20 should return red."""
+        for ratio in (0.01, 0.10, 0.19):
+            assert dock_colour(ratio) == "#d9534f", f"Failed for ratio={ratio}"
 
     def test_no_free_docks(self) -> None:
-        """free == 0 (bikes == capacity) should return NONE."""
-        assert dock_colour(1.0) == NONE
+        """A full station (0 free docks) should return NONE."""
+        assert dock_colour(0.0) == NONE
+
+    def test_eighty_percent_free_docks_is_green(self) -> None:
+        """Regression: ``1.0 - 0.80`` is 0.1999…, which used to render red."""
+        assert dock_colour(0.80) == "#5cb85c"
+
+    def test_twenty_percent_boundary_is_orange(self) -> None:
+        """Exactly 20% free docks is 'some docks', not 'few' (old code: red)."""
+        assert dock_colour(0.20) == "#f0ad4e"
+
+    def test_negative_ratio(self) -> None:
+        """A negative ratio is treated as 'no docks'."""
+        assert dock_colour(-0.1) == NONE
 
 
 class TestEbikeColour:

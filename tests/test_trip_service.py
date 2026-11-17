@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import zipfile
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -12,35 +13,56 @@ import pytest
 
 from bikesharetorontobot.models.trip import Trip
 from bikesharetorontobot.services.trip_service import (
-    _ci_get,
+    _member_month_range,
     _parse_csv_from_zip,
     load_ridership,
     ridership_summary,
-    TripSummary,
 )
 
+# ── Helpers ─────────────────────────────────────────────────────
 
-class TestCiGet:
-    """Tests for the internal _ci_get helper."""
 
-    def test_exact_match(self) -> None:
-        """_ci_get should find exact keys first."""
-        d = {"Trip_Duration": "600", "trip_duration": "500"}
-        assert _ci_get(d, "Trip_Duration", "trip_duration") == "600"
+def _trip_row(trip_id: int, duration: int = 600) -> dict:
+    """A trip row shaped like the real 2024 export (float-formatted IDs)."""
+    return {
+        "Trip_Id": str(trip_id),
+        "Trip_Duration": str(duration),
+        "Start_Station_Id": "7041",
+        "Start_Time": "2024-06-01 08:30:00",
+        "Start_Station_Name": "Union Station",
+        "End_Station_Id": "7130.0",
+        "End_Time": "2024-06-01 08:40:00",
+        "End_Station_Name": "Davenport Rd / Bedford Rd",
+        "Bike_Id": "7855",
+        "User_Type": "Member",
+        "Bike_Model": "EFIT G5",
+    }
 
-    def test_case_insensitive(self) -> None:
-        """_ci_get should find keys case-insensitively."""
-        d = {"trip_duration": "600"}
-        assert _ci_get(d, "Trip_Duration") == "600"
 
-    def test_missing_key(self) -> None:
-        """_ci_get should return None when no keys match."""
-        assert _ci_get({}, "Missing") is None
+def _write_zip(path: Path, members: dict[str, list[dict]]) -> None:
+    """Write a zip archive containing one CSV per member entry."""
+    with zipfile.ZipFile(path, "w") as zf:
+        for name, rows in members.items():
+            buf = io.StringIO()
+            writer = csv.DictWriter(buf, fieldnames=list(rows[0].keys()))
+            writer.writeheader()
+            writer.writerows(rows)
+            zf.writestr(name, buf.getvalue())
 
-    def test_prefers_first(self) -> None:
-        """_ci_get should return the first matching value."""
-        d = {"A": "1", "b": "2"}
-        assert _ci_get(d, "A", "b") == "1"
+
+def _write_monthly_archive(tmp_path: Path, n_members: int = 12) -> Path:
+    """Create a 2025-style archive with one CSV per month, 2 trips each."""
+    path = tmp_path / "bikeshare-ridership-2025.zip"
+    members: dict[str, list[dict]] = {}
+    trip_id = 1
+    for month in range(1, n_members + 1):
+        rows = []
+        for _ in range(2):
+            rows.append(_trip_row(trip_id))
+            trip_id += 1
+        members[f"bikeshare_2025_{month:02d}.csv"] = rows
+    _write_zip(path, members)
+    return path
 
 
 class TestRidershipSummary:
@@ -52,6 +74,7 @@ class TestRidershipSummary:
         assert summary.total_trips == 0
         assert summary.members == 0
         assert summary.casual == 0
+        assert summary.unknown == 0
 
     def test_mixed_users(self, sample_trip_dicts) -> None:
         """Summary should count members and casuals correctly."""
@@ -85,6 +108,43 @@ class TestRidershipSummary:
         assert summary.members == 1
         assert summary.casual == 1
         assert summary.avg_duration_seconds == 0.0
+
+
+class TestUserTypeClassification:
+    """The portal has used several user-type labels over the years."""
+
+    def test_annual_member_counts_as_member(self) -> None:
+        """2018–2021 files label members 'Annual Member'."""
+        trips = [
+            Trip(trip_id=1, user_type="Annual Member"),
+            Trip(trip_id=2, user_type="Member"),
+        ]
+        summary = ridership_summary(trips)
+        assert summary.members == 2
+        assert summary.casual == 0
+
+    def test_casual_member_counts_as_casual(self) -> None:
+        """2022–2023 files label casual riders 'Casual Member'."""
+        trips = [
+            Trip(trip_id=1, user_type="Casual Member"),
+            Trip(trip_id=2, user_type="Casual"),
+        ]
+        summary = ridership_summary(trips)
+        assert summary.casual == 2
+        assert summary.members == 0
+
+    def test_unknown_types_are_counted_not_dropped(self) -> None:
+        """Members + casual + unknown must always equal total_trips."""
+        trips = [
+            Trip(trip_id=1, user_type="Member"),
+            Trip(trip_id=2, user_type=""),
+            Trip(trip_id=3, user_type="Staff"),
+        ]
+        summary = ridership_summary(trips)
+        assert summary.members == 1
+        assert summary.casual == 0
+        assert summary.unknown == 2
+        assert summary.members + summary.casual + summary.unknown == 3
 
 
 class TestParseCsvFromZip:
@@ -182,3 +242,197 @@ class TestLoadRidership:
         ):
             trips = load_ridership(2025, download_if_missing=False, max_rows=2)
             assert len(trips) == 2
+
+    def test_unsupported_suffix_returns_empty_list(self, tmp_path) -> None:
+        """An unknown file suffix should return [] (not None)."""
+        (tmp_path / "weird.csv").write_text("a,b\n1,2\n")
+        with patch(
+            "bikesharetorontobot.services.trip_service.DATA_DIR", tmp_path
+        ), patch(
+            "bikesharetorontobot.services.trip_service.YEAR_FILES",
+            {2025: "weird.csv"},
+        ):
+            assert load_ridership(2025, download_if_missing=False) == []
+
+    def test_real_2024_row_schema(self, tmp_path) -> None:
+        """The 2024 export uses float-formatted station IDs and 'EFIT G5'."""
+        row = {
+            "Trip_Id": "26682740",
+            "Trip_Duration": "528",
+            "Start_Station_Id": "7041",
+            "Start_Time": "2024-01-01 00:00:08",
+            "Start_Station_Name": "Edward St / Yonge St",
+            "End_Station_Id": "7130.0",
+            "End_Time": "2024-01-01 00:08:56",
+            "End_Station_Name": "Davenport Rd / Bedford Rd",
+            "Bike_Id": "7855",
+            "User_Type": "Casual",
+            "Bike_Model": "EFIT G5",
+        }
+        path = tmp_path / "bikeshare-ridership-2024.zip"
+        _write_zip(path, {"bikeshare-ridership-2024.csv": [row]})
+
+        with patch(
+            "bikesharetorontobot.services.trip_service.DATA_DIR", tmp_path
+        ):
+            trips = load_ridership(2024, download_if_missing=False)
+
+        assert len(trips) == 1
+        trip = trips[0]
+        assert trip.trip_id == 26682740
+        assert trip.start_station_id == 7041
+        assert trip.end_station_id == 7130  # "7130.0" must not be dropped
+        assert trip.start_time == datetime(2024, 1, 1, 0, 0, 8)
+        assert trip.end_time == datetime(2024, 1, 1, 0, 8, 56)
+        assert trip.user_type == "Casual"
+        assert trip.bike_model == "EFIT G5"
+
+
+class TestMemberMonthRange:
+    """Month/quarter hints derived from archive member filenames."""
+
+    def test_quarter_names(self) -> None:
+        assert _member_month_range("2017 Data/Bikeshare Ridership (2017 Q1).csv") == range(1, 4)
+        assert _member_month_range("2017 Data/Bikeshare Ridership (2017 Q4).csv") == range(10, 13)
+        assert _member_month_range("Bike Share Toronto Ridership_Q2 2018.csv") == range(4, 7)
+
+    def test_monthly_names(self) -> None:
+        assert _member_month_range("2020-01.csv") == range(1, 2)
+        assert _member_month_range("Bike share ridership 2021-12.csv") == range(12, 13)
+        assert _member_month_range("bikeshare_2025_07.csv") == range(7, 8)
+
+    def test_yearly_names_have_no_hint(self) -> None:
+        assert _member_month_range("bikeshare-ridership-2024.csv") is None
+        assert _member_month_range("bikeshare-ridership-2026.csv") is None
+
+
+class TestMultiFileArchives:
+    """Regression tests for archives holding more than one CSV."""
+
+    def test_reads_every_csv_in_archive(self, tmp_path) -> None:
+        """All monthly files must be read, not just the first one."""
+        _write_monthly_archive(tmp_path)
+
+        with patch(
+            "bikesharetorontobot.services.trip_service.DATA_DIR", tmp_path
+        ):
+            trips = load_ridership(2025, download_if_missing=False)
+
+        assert len(trips) == 24  # 12 months x 2 trips
+        assert {t.trip_id for t in trips} == set(range(1, 25))
+
+    def test_members_are_read_in_chronological_order(self, tmp_path) -> None:
+        """The real 2025 archive lists December first; sorting fixes that."""
+        path = tmp_path / "bikeshare-ridership-2025.zip"
+        _write_zip(
+            path,
+            {
+                "bikeshare_2025_12.csv": [_trip_row(120)],
+                "bikeshare_2025_01.csv": [_trip_row(10)],
+            },
+        )
+
+        with patch(
+            "bikesharetorontobot.services.trip_service.DATA_DIR", tmp_path
+        ):
+            trips = load_ridership(2025, download_if_missing=False)
+
+        assert [t.trip_id for t in trips] == [10, 120]
+
+    def test_max_rows_is_spread_across_members(self, tmp_path) -> None:
+        """A cap of 12 over 12 files samples one trip from each month."""
+        _write_monthly_archive(tmp_path)
+
+        with patch(
+            "bikesharetorontobot.services.trip_service.DATA_DIR", tmp_path
+        ):
+            trips = load_ridership(2025, download_if_missing=False, max_rows=12)
+
+        assert len(trips) == 12
+        # first trip of each month (ids 1, 3, 5, ...), not 12 January trips
+        assert [t.trip_id for t in trips] == [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23]
+
+    def test_parse_csv_from_zip_reads_all_members(self, tmp_path) -> None:
+        """The low-level helper also reads every CSV member."""
+        path = tmp_path / "archive.zip"
+        _write_zip(path, {"a.csv": [_trip_row(1)], "b.csv": [_trip_row(2)]})
+
+        rows = _parse_csv_from_zip(path)
+
+        assert [r["Trip_Id"] for r in rows] == ["1", "2"]
+
+    def test_archive_without_csv_returns_no_rows(self, tmp_path) -> None:
+        """A zip with no CSV should yield no rows (and not raise)."""
+        path = tmp_path / "empty.zip"
+        with zipfile.ZipFile(path, "w") as zf:
+            zf.writestr("readme.txt", "no csv here")
+
+        assert _parse_csv_from_zip(path) == []
+        assert list(_parse_csv_from_zip(path)) == []
+
+    def test_2019_spaced_headers_are_read_from_archive(self, tmp_path) -> None:
+        """2019–2023 CSVs use 'Trip Id' / 'Trip  Duration' headers."""
+        row = {
+            "Trip Id": "1",
+            "Trip  Duration": "1547",
+            "Start Station Id": "7021",
+            "Start Time": "01/13/2019 00:08",
+            "Start Station Name": "Bay St / Albert St",
+            "End Station Id": "7233",
+            "End Time": "01/13/2019 00:33",
+            "End Station Name": "King / Cowan Ave - SMART",
+            "Bike Id": "1296",
+            "User Type": "Annual Member",
+        }
+        path = tmp_path / "bikeshare-ridership-2019.zip"
+        _write_zip(
+            path,
+            {
+                "2019-Q1.csv": [row],
+                "2019-Q2.csv": [dict(row, **{"Trip Id": "2"})],
+            },
+        )
+
+        with patch(
+            "bikesharetorontobot.services.trip_service.DATA_DIR", tmp_path
+        ):
+            trips = load_ridership(2019, download_if_missing=False)
+
+        assert [t.trip_id for t in trips] == [1, 2]
+        assert trips[0].trip_duration_seconds == 1547
+        assert trips[0].start_time == datetime(2019, 1, 13, 0, 8)
+        assert trips[0].start_station_name == "Bay St / Albert St"
+        assert trips[0].user_type == "Annual Member"
+
+    def test_2017_quarters_use_their_own_date_order(self, tmp_path) -> None:
+        """2017 Q1–Q3 are D/M/YYYY, but Q4 is M/D/YY ("10/01/17")."""
+        q1 = {
+            "trip_id": "1",
+            "trip_start_time": "13/01/2017 0:00",
+            "trip_stop_time": "13/01/2017 0:03",
+            "trip_duration_seconds": "180",
+            "from_station_name": "A",
+            "to_station_name": "B",
+            "user_type": "Member",
+        }
+        q4 = dict(q1, trip_id="2", trip_start_time="10/01/17 00:00:01",
+                  trip_stop_time="10/01/17 00:05:00")
+
+        path = tmp_path / "bikeshare-ridership-2017.zip"
+        _write_zip(
+            path,
+            {
+                "2017 Data/Bikeshare Ridership (2017 Q1).csv": [q1],
+                "2017 Data/Bikeshare Ridership (2017 Q4).csv": [q4],
+            },
+        )
+
+        with patch(
+            "bikesharetorontobot.services.trip_service.DATA_DIR", tmp_path
+        ):
+            trips = load_ridership(2017, download_if_missing=False)
+
+        assert [t.start_time for t in trips] == [
+            datetime(2017, 1, 13, 0, 0),
+            datetime(2017, 10, 1, 0, 0, 1),
+        ]

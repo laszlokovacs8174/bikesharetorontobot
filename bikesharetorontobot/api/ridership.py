@@ -8,8 +8,8 @@ Data source: https://open.toronto.ca/dataset/bike-share-toronto-ridership-data/
 from pathlib import Path
 from typing import Optional
 
-import requests
-from .._config import OPENDATA_BASE, YEAR_FILES, DATA_DIR, RIDERSHIP_DOWNLOAD_TIMEOUT
+from .._config import DATA_DIR, OPENDATA_BASE, RIDERSHIP_DOWNLOAD_TIMEOUT, YEAR_FILES
+from ._http import session
 
 
 def list_available_years() -> list[int]:
@@ -50,7 +50,7 @@ def download_ridership_data(
     dest_path = dest_dir / filename
 
     print(f"[INFO] Downloading {url} ...")
-    resp = requests.get(url, timeout=RIDERSHIP_DOWNLOAD_TIMEOUT)
+    resp = session.get(url, timeout=RIDERSHIP_DOWNLOAD_TIMEOUT)
     resp.raise_for_status()
 
     dest_path.write_bytes(resp.content)

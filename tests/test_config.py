@@ -3,13 +3,10 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
-
-import pytest
 
 from bikesharetorontobot._config import (
+    CACHE_TTL_SECONDS,
     DATA_DIR,
-    GBFS_JSON,
     OPENDATA_BASE,
     PACKAGE_DIR,
     PROJECT_ROOT,
@@ -63,11 +60,6 @@ class TestGBFSConfig:
         assert STATION_STATUS_URL.startswith("https://")
         assert "station_status" in STATION_STATUS_URL
 
-    def test_gbfs_json_url(self) -> None:
-        """GBFS_JSON should be a valid URL."""
-        assert GBFS_JSON.startswith("https://")
-        assert "gbfs" in GBFS_JSON.lower()
-
 
 class TestRidershipConfig:
     """Tests for ridership Open Data configuration."""
@@ -98,11 +90,15 @@ class TestRidershipConfig:
 
 
 class TestTimeouts:
-    """Tests for HTTP timeout configuration."""
+    """Tests for HTTP timeout and cache configuration."""
 
     def test_station_fetch_timeout_default(self) -> None:
         """STATION_FETCH_TIMEOUT should default to 15."""
         assert STATION_FETCH_TIMEOUT == 15
+
+    def test_cache_ttl_default(self) -> None:
+        """CACHE_TTL_SECONDS should default to 30."""
+        assert CACHE_TTL_SECONDS == 30
 
     def test_station_fetch_timeout_env(self, monkeypatch) -> None:
         """STATION_FETCH_TIMEOUT should respect BST_STATION_TIMEOUT."""

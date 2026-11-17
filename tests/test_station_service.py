@@ -2,21 +2,21 @@
 
 from __future__ import annotations
 
-import io
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 import pytest
 
+from bikesharetorontobot.formatting import pretty_print_station
 from bikesharetorontobot.models.station import Station
+from bikesharetorontobot.services import station_service
 from bikesharetorontobot.services.station_service import (
     build_station_map,
     clear_cache,
+    fetch_all_stations,
     find_station,
     get_station,
-    pretty_print_station,
     system_summary,
-    SystemSummary,
 )
 
 
@@ -110,6 +110,7 @@ class TestSystemSummary:
             summary = system_summary()
 
         assert summary.total_stations == 3
+        assert summary.active_stations == 3
         assert summary.total_capacity == 50  # 30 + 20 + 0
         assert summary.total_bikes_available == 32  # 12 + 0 + 20
         assert summary.total_docks_available == 37  # 17 + 20 + 0
@@ -148,6 +149,42 @@ class TestSystemSummary:
         assert summary.total_capacity == 0
         assert summary.total_bikes_available == 0
         assert summary.utilization_pct == 0.0
+
+
+class TestSystemSummaryOffline:
+    """Stations without a live status are not 'empty' or 'full'."""
+
+    def test_no_status_is_not_empty_or_full(self, sample_station_info) -> None:
+        """Stations present in the info feed but missing from status."""
+        stations = build_station_map(sample_station_info, [])
+        with patch(
+            "bikesharetorontobot.services.station_service.fetch_all_stations",
+            return_value=stations,
+        ):
+            summary = system_summary()
+
+        assert summary.total_stations == 3
+        assert summary.active_stations == 0
+        assert summary.empty_stations == 0
+        assert summary.full_stations == 0
+
+    def test_offline_station_is_not_counted(
+        self, sample_station_info, sample_station_status_offline
+    ) -> None:
+        """7000 is online; 7001 is installed/renting 0; 7002 has no status."""
+        stations = build_station_map(
+            sample_station_info, sample_station_status_offline
+        )
+        with patch(
+            "bikesharetorontobot.services.station_service.fetch_all_stations",
+            return_value=stations,
+        ):
+            summary = system_summary()
+
+        assert summary.total_stations == 3
+        assert summary.active_stations == 1
+        assert summary.empty_stations == 0
+        assert summary.full_stations == 0
 
 
 class TestFindStation:
@@ -299,3 +336,90 @@ class TestCache:
         clear_cache()
         clear_cache()
         assert True
+
+
+class TestCacheBehaviour:
+    """Tests for the station cache TTL and bypass."""
+
+    def setup_method(self) -> None:
+        clear_cache()
+
+    def test_second_call_uses_cache(self, sample_station_info, sample_station_status):
+        with patch.object(
+            station_service,
+            "fetch_station_information",
+            return_value=sample_station_info,
+        ) as info_fetch, patch.object(
+            station_service,
+            "fetch_station_status",
+            return_value=sample_station_status,
+        ):
+            first = fetch_all_stations()
+            second = fetch_all_stations()
+
+        assert info_fetch.call_count == 1
+        assert first is second
+
+    def test_use_cache_false_refetches(self, sample_station_info, sample_station_status):
+        with patch.object(
+            station_service,
+            "fetch_station_information",
+            return_value=sample_station_info,
+        ) as info_fetch, patch.object(
+            station_service,
+            "fetch_station_status",
+            return_value=sample_station_status,
+        ):
+            fetch_all_stations(use_cache=False)
+            fetch_all_stations(use_cache=False)
+
+        assert info_fetch.call_count == 2
+
+    def test_expired_cache_refetches(self, sample_station_info, sample_station_status):
+        with patch.object(
+            station_service,
+            "fetch_station_information",
+            return_value=sample_station_info,
+        ), patch.object(
+            station_service,
+            "fetch_station_status",
+            return_value=sample_station_status,
+        ):
+            fetch_all_stations()
+
+        stations, _ = station_service._cache[station_service._CACHE_KEY]
+        station_service._cache[station_service._CACHE_KEY] = (
+            stations,
+            datetime.now(timezone.utc) - timedelta(seconds=120),
+        )
+
+        with patch.object(
+            station_service,
+            "fetch_station_information",
+            return_value=sample_station_info,
+        ) as info_fetch, patch.object(
+            station_service,
+            "fetch_station_status",
+            return_value=sample_station_status,
+        ):
+            fetch_all_stations()
+
+        assert info_fetch.call_count == 1
+
+    def test_cache_ttl_is_configurable(
+        self, monkeypatch, sample_station_info, sample_station_status
+    ):
+        monkeypatch.setattr(station_service, "CACHE_TTL_SECONDS", 0)
+        with patch.object(
+            station_service,
+            "fetch_station_information",
+            return_value=sample_station_info,
+        ) as info_fetch, patch.object(
+            station_service,
+            "fetch_station_status",
+            return_value=sample_station_status,
+        ):
+            fetch_all_stations()
+            fetch_all_stations()
+
+        assert info_fetch.call_count == 2

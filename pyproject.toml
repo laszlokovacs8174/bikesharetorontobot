@@ -1,42 +1,78 @@
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "bikesharetorontobot"
-version = "1.0.0"
+version = "1.1.0"
 description = "A Python toolbox for monitoring, analysing, and visualising Bike Share Toronto data"
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.9"
 license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "bikesharetorontobot contributors" }]
 dependencies = [
     "requests>=2.28.0",
     "openpyxl>=3.1.0",
-    "folium>=0.15.0",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Visualization",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=7.0",
+    "pytest-cov>=4.0",
     "pytest-mock>=3.0",
+    "ruff>=0.6",
+    "mypy>=1.10",
 ]
 tunnel = [
     "pyngrok>=8.0.0",
 ]
 
+[project.scripts]
+bikesharetorontobot = "bikesharetorontobot.cli:main"
+
 [tool.setuptools.packages.find]
 include = ["bikesharetorontobot*"]
 
-[project.urls]
-"Source" = "https://github.com/user/bikesharetorontobot"
-"Issues" = "https://github.com/user/bikesharetorontobot/issues"
+[tool.setuptools.package-data]
+"bikesharetorontobot.viz" = ["templates/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+addopts = "-m 'not network'"
 filterwarnings = [
-    "ignore::DeprecationWarning",
+    "ignore::DeprecationWarning:requests.*",
+    "ignore::DeprecationWarning:urllib3.*",
 ]
 markers = [
     "network: marks tests that make real network calls (deselect with '-m \"not network\"')",
 ]
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+exclude = ["data", "build", "dist", ".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]
+
+[tool.mypy]
+files = ["bikesharetorontobot"]
+ignore_missing_imports = true
+warn_unused_ignores = false
+warn_redundant_casts = false

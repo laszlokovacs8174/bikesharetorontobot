@@ -4,87 +4,76 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-import pytest
-
-from bikesharetorontobot.models.station import Station, StationInfo, StationStatus
+from bikesharetorontobot.models.station import Station
 
 
-class TestStationInfo:
-    """Tests for the StationInfo dataclass."""
+class TestFromGbfs:
+    """Tests for Station.from_gbfs (info + status merge)."""
 
-    def test_defaults(self) -> None:
-        """StationInfo should have sensible defaults."""
-        info = StationInfo(station_id="7000", name="Test")
-        assert info.station_id == "7000"
-        assert info.name == "Test"
-        assert info.lat is None
-        assert info.lon is None
-        assert info.address == ""
-        assert info.capacity == 0
-        assert info.physical_configuration == ""
-        assert info.is_charging_station is False
-        assert info.groups == []
+    def test_merges_info_and_status(self) -> None:
+        info = {
+            "station_id": "7000",
+            "name": "Union Station",
+            "lat": 43.6453,
+            "lon": -79.3806,
+            "address": "65 Front St W",
+            "capacity": 30,
+            "physical_configuration": "classic",
+            "is_charging_station": False,
+            "groups": ["Downtown", "Core"],
+        }
+        status = {
+            "num_bikes_available": 12,
+            "num_bikes_disabled": 1,
+            "num_docks_available": 17,
+            "num_docks_disabled": 0,
+            "num_bikes_available_types": {"mechanical": 8, "ebike": 4},
+            "is_installed": 1,
+            "is_renting": 1,
+            "is_returning": 1,
+            "last_reported": 1700000000,
+            "status": "IN_SERVICE",
+        }
 
-    def test_with_all_fields(self) -> None:
-        """StationInfo should accept all fields."""
-        info = StationInfo(
-            station_id="7000",
-            name="Union Station",
-            lat=43.6453,
-            lon=-79.3806,
-            address="65 Front St W",
-            capacity=30,
-            physical_configuration="classic",
-            is_charging_station=True,
-            groups=["Downtown", "Core"],
+        station = Station.from_gbfs(info, status)
+
+        assert station.station_id == "7000"
+        assert station.name == "Union Station"
+        assert station.capacity == 30
+        assert station.num_bikes_available == 12
+        assert station.num_mechanical == 8
+        assert station.num_ebike == 4
+        assert station.is_installed is True
+        assert station.is_online is True
+        assert station.status == "IN_SERVICE"
+        assert station.last_reported == 1700000000
+
+    def test_info_without_status_uses_defaults(self) -> None:
+        station = Station.from_gbfs({"station_id": "7001", "name": "Spadina"})
+        assert station.num_bikes_available == 0
+        assert station.num_docks_available == 0
+        assert station.is_installed is False
+        assert station.is_online is False
+        assert station.status == "UNKNOWN"
+        assert station.last_reported == 0
+
+    def test_missing_optional_fields(self) -> None:
+        station = Station.from_gbfs(
+            {"station_id": 7002, "name": None, "capacity": None, "groups": None},
+            {"num_bikes_available": None, "num_bikes_available_types": None},
         )
-        assert info.capacity == 30
-        assert info.is_charging_station is True
-        assert "Downtown" in info.groups
+        assert station.station_id == "7002"
+        assert station.name == ""
+        assert station.capacity == 0
+        assert station.groups == []
+        assert station.num_bikes_available == 0
+        assert station.num_mechanical == 0
 
-    def test_groups_are_independent(self) -> None:
-        """Each StationInfo should have its own groups list (no shared mutable default)."""
-        a = StationInfo(station_id="1", name="A", groups=["Downtown"])
-        b = StationInfo(station_id="2", name="B")
-        assert b.groups == []
-        a.groups.append("Midtown")
-        assert "Midtown" not in b.groups
-
-
-class TestStationStatus:
-    """Tests for the StationStatus dataclass."""
-
-    def test_defaults(self) -> None:
-        """StationStatus should have sensible defaults."""
-        status = StationStatus(station_id="7000")
-        assert status.station_id == "7000"
-        assert status.num_bikes_available == 0
-        assert status.num_bikes_disabled == 0
-        assert status.num_docks_available == 0
-        assert status.num_mechanical == 0
-        assert status.num_ebike == 0
-        assert status.status == "UNKNOWN"
-        assert status.is_installed is False
-        assert status.is_renting is False
-        assert status.is_returning is False
-
-    def test_with_values(self) -> None:
-        """StationStatus should accept all fields."""
-        status = StationStatus(
-            station_id="7000",
-            num_bikes_available=12,
-            num_bikes_disabled=1,
-            num_docks_available=17,
-            num_mechanical=8,
-            num_ebike=4,
-            status="ACTIVE",
-            is_installed=True,
-            is_renting=True,
-            is_returning=True,
-            last_reported=1700000000,
-        )
-        assert status.num_bikes_available == 12
-        assert status.is_installed is True
+    def test_groups_are_copied(self) -> None:
+        info = {"station_id": "1", "name": "A", "groups": ["Core"]}
+        station = Station.from_gbfs(info)
+        info["groups"].append("Extra")
+        assert station.groups == ["Core"]
 
 
 class TestStation:

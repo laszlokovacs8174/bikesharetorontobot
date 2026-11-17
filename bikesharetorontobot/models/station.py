@@ -5,42 +5,10 @@ Uses dataclasses instead of raw dicts for type safety and clarity.
 """
 
 from __future__ import annotations
+
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional
-
-
-@dataclass
-class StationInfo:
-    """Static metadata for a Bike Share Toronto station (from GBFS station_information)."""
-
-    station_id: str
-    name: str
-    lat: Optional[float] = None
-    lon: Optional[float] = None
-    address: str = ""
-    capacity: int = 0
-    physical_configuration: str = ""
-    is_charging_station: bool = False
-    groups: list[str] = field(default_factory=list)
-
-
-@dataclass
-class StationStatus:
-    """Live availability for a Bike Share Toronto station (from GBFS station_status)."""
-
-    station_id: str
-    num_bikes_available: int = 0
-    num_bikes_disabled: int = 0
-    num_docks_available: int = 0
-    num_docks_disabled: int = 0
-    num_mechanical: int = 0
-    num_ebike: int = 0
-    status: str = "UNKNOWN"
-    is_installed: bool = False
-    is_renting: bool = False
-    is_returning: bool = False
-    last_reported: int = 0  # Unix timestamp
 
 
 @dataclass
@@ -48,6 +16,9 @@ class Station:
     """
     A fully resolved Bike Share Toronto station, combining static metadata
     and live availability.
+
+    Create one directly, from a merged dict with :meth:`from_dict`, or from
+    raw GBFS rows with :meth:`from_gbfs`.
     """
 
     station_id: str
@@ -142,5 +113,43 @@ class Station:
             is_renting=bool(data.get("is_renting", False)),
             is_returning=bool(data.get("is_returning", False)),
             last_reported=data.get("last_reported", 0),
+        )
+
+    @staticmethod
+    def from_gbfs(
+        info: dict,
+        status: Optional[dict] = None,
+    ) -> Station:
+        """
+        Create a Station from GBFS ``station_information`` and
+        ``station_status`` rows.
+
+        ``status`` may be None when the live feed has no entry for the
+        station; live fields then keep their defaults (``UNKNOWN``/offline).
+        """
+        status = status or {}
+        bike_types = status.get("num_bikes_available_types") or {}
+
+        return Station(
+            station_id=str(info.get("station_id", "")),
+            name=info.get("name") or "",
+            lat=info.get("lat"),
+            lon=info.get("lon"),
+            address=info.get("address") or "",
+            capacity=info.get("capacity") or 0,
+            physical_configuration=info.get("physical_configuration") or "",
+            is_charging_station=bool(info.get("is_charging_station", False)),
+            groups=list(info.get("groups") or []),
+            num_bikes_available=status.get("num_bikes_available") or 0,
+            num_bikes_disabled=status.get("num_bikes_disabled") or 0,
+            num_docks_available=status.get("num_docks_available") or 0,
+            num_docks_disabled=status.get("num_docks_disabled") or 0,
+            num_mechanical=bike_types.get("mechanical") or 0,
+            num_ebike=bike_types.get("ebike") or 0,
+            status=status.get("status") or "UNKNOWN",
+            is_installed=bool(status.get("is_installed", 0)),
+            is_renting=bool(status.get("is_renting", 0)),
+            is_returning=bool(status.get("is_returning", 0)),
+            last_reported=status.get("last_reported") or 0,
         )
 

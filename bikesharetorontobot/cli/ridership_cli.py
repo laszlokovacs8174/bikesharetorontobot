@@ -11,87 +11,95 @@ Usage
     python3 -m bikesharetorontobot ridership viz --sample 10000
 """
 
+from __future__ import annotations
+
+import argparse
+
 from ..api.ridership import download_ridership_data
 from ..services.trip_service import load_ridership, ridership_summary
-from ..api.ridership import list_available_years
 
 
-def run(args: list[str]) -> None:
-    """Parse and execute the ridership subcommand."""
-    import argparse
-
-    parser = argparse.ArgumentParser(
-        description="Bike Share Toronto Ridership Data Tool"
+def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
+    """Register the ``ridership`` command."""
+    parser = subparsers.add_parser(
+        "ridership", help="Historical ridership data and charts"
     )
-    sub = parser.add_subparsers(dest="command", required=True)
+    commands = parser.add_subparsers(dest="ridership_command", required=True)
 
-    dl = sub.add_parser("download", help="Download data for a given year")
-    dl.add_argument("year", type=int, help="Year to download (2014–2026)")
+    download = commands.add_parser("download", help="Download data for a given year")
+    download.add_argument("year", type=int, help="Year to download (2014–2026)")
 
-    sm = sub.add_parser("summary", help="Show a quick summary for a year")
-    sm.add_argument("year", type=int, help="Year to summarise")
-    sm.add_argument(
+    summary = commands.add_parser("summary", help="Show a quick summary for a year")
+    summary.add_argument("year", type=int, help="Year to summarise")
+    summary.add_argument(
         "--sample",
         type=int,
         default=None,
-        help="Only load first N rows for a quick peek",
+        help="Cap the number of trips, spread across the year's files",
     )
 
-    # ── "viz" subcommand — interactive ridership charts ─────
-    vz = sub.add_parser(
+    viz = commands.add_parser(
         "viz",
         help="Generate interactive ridership charts by year",
-        description="Generate an interactive HTML page with ridership charts across years",
+        description=(
+            "Generate an interactive HTML page with ridership charts across years"
+        ),
     )
-    vz.add_argument(
+    viz.add_argument(
         "--years",
         type=int,
         nargs="+",
         default=None,
-        help="Years to include (e.g. 2022 2023 2024). Defaults to all available years.",
+        help="Years to include (e.g. 2022 2023 2024). Defaults to all years.",
     )
-    vz.add_argument(
+    viz.add_argument(
         "--sample",
         type=int,
         default=5000,
-        help="Number of trips to sample per year (default: 5000, use 0 for all)",
+        help="Number of trips to sample per year, spread across the year's "
+        "monthly/quarterly files (default: 5000, use 0 to read every row)",
     )
-    vz.add_argument(
+    viz.add_argument(
         "-o",
         "--output",
         default=None,
         help="Output HTML file path (default: data/ridership_charts_TIMESTAMP.html)",
     )
-    vz.add_argument(
+    viz.add_argument(
         "--no-browser",
         action="store_true",
         help="Do not open the charts in the browser automatically",
     )
 
-    parsed = parser.parse_args(args)
+    parser.set_defaults(func=run)
+    return parser
 
-    if parsed.command == "download":
-        path = download_ridership_data(parsed.year)
+
+def run(args: argparse.Namespace) -> int:
+    """Execute the ridership subcommand."""
+    if args.ridership_command == "download":
+        path = download_ridership_data(args.year)
         if path:
             print(f"Downloaded -> {path}")
-        else:
-            print("Download failed.")
+            return 0
+        print("Download failed.")
+        return 1
 
-    elif parsed.command == "summary":
-        rows = load_ridership(parsed.year, max_rows=parsed.sample)
+    if args.ridership_command == "summary":
+        rows = load_ridership(args.year, max_rows=args.sample)
         summary = ridership_summary(rows)
-        print(f"\n--- {parsed.year} Ridership Summary ---")
-        for k, v in summary.items():
-            print(f"  {k}: {v}")
+        print(f"\n--- {args.year} Ridership Summary ---")
+        for key, value in summary.items():
+            print(f"  {key}: {value}")
+        return 0
 
-    elif parsed.command == "viz":
-        from ..viz.ridership_viz import generate_ridership_charts
+    from ..viz.ridership_viz import generate_ridership_charts
 
-        years = parsed.years
-        sample = parsed.sample if parsed.sample else None
-        generate_ridership_charts(
-            years=years,
-            sample_size=sample,
-            output_path=parsed.output,
-            open_in_browser=not parsed.no_browser,
-        )
+    sample = args.sample if args.sample else None
+    generate_ridership_charts(
+        years=args.years,
+        sample_size=sample,
+        output_path=args.output,
+        open_in_browser=not args.no_browser,
+    )
+    return 0

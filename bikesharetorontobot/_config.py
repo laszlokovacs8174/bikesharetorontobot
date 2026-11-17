@@ -8,6 +8,7 @@ Supports environment variable overrides:
     - ``BST_DATA_DIR``       — override the data directory
     - ``BST_STATION_TIMEOUT`` — override station fetch timeout (seconds)
     - ``BST_DOWNLOAD_TIMEOUT`` — override ridership download timeout (seconds)
+    - ``BST_CACHE_TTL``      — override the in-memory station cache TTL (seconds)
 """
 
 import os
@@ -20,13 +21,6 @@ PROJECT_ROOT = PACKAGE_DIR.parent
 DATA_DIR = Path(os.environ.get("BST_DATA_DIR", PROJECT_ROOT / "data"))
 
 # --- GBFS (General Bikeshare Feed Specification) ---
-
-GBFS_JSON = (
-    "https://ckan0.cf.opendata.inter.prod-toronto.ca"
-    "/dataset/2b44db0d-eea9-442d-b038-79335368ad5a"
-    "/resource/b69873a1-c180-4ccd-a970-514e434b4971"
-    "/download/bike-share-gbfs-general-bikeshare-feed-specification.json"
-)
 
 STATION_INFO_URL = (
     "https://tor.publicbikesystem.net/ube/gbfs/v1/en/station_information"
@@ -59,7 +53,8 @@ YEAR_FILES: dict[int, str] = {
     2026: "bikeshare-ridership-2026.zip",
 }
 
-# --- HTTP timeouts ---
+# --- HTTP timeouts & caching ---
 
 STATION_FETCH_TIMEOUT = int(os.environ.get("BST_STATION_TIMEOUT", "15"))
 RIDERSHIP_DOWNLOAD_TIMEOUT = int(os.environ.get("BST_DOWNLOAD_TIMEOUT", "120"))
+CACHE_TTL_SECONDS = int(os.environ.get("BST_CACHE_TTL", "30"))

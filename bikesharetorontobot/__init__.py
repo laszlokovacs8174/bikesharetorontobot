@@ -7,7 +7,7 @@ Bike Share Toronto data.
 
 from __future__ import annotations
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 # ── Convenience re-exports for common use-cases ────────────────
 # These make the package easier to use as a library:
@@ -18,27 +18,36 @@ __version__ = "1.0.0"
 #         load_ridership,
 #     )
 
+from .api.ridership import download_ridership_data, list_available_years
+from .formatting import pretty_print_station
+from .models.station import Station
+from .models.trip import Trip
 from .services.station_service import (
-    fetch_all_stations as fetch_all_stations,
-    system_summary as system_summary,
-    find_station as find_station,
-    pretty_print_station as pretty_print_station,
     clear_cache as clear_station_cache,
 )
-from .services.trip_service import (
-    load_ridership as load_ridership,
-    ridership_summary as ridership_summary,
+from .services.station_service import (
+    fetch_all_stations,
+    find_station,
+    system_summary,
 )
-from .viz.map_viz import generate_station_map as generate_station_map
-from .viz.ridership_viz import generate_ridership_charts as generate_ridership_charts
-from .api.ridership import (
-    list_available_years as list_available_years,
-    download_ridership_data as download_ridership_data,
-)
-from .models.station import (
-    Station as Station,
-    StationInfo as StationInfo,
-    StationStatus as StationStatus,
-)
-from .models.trip import Trip as Trip
+from .services.trip_service import load_ridership, ridership_summary
+from .viz.map_viz import generate_station_map
+from .viz.ridership_viz import generate_ridership_charts
+
+__all__ = [
+    "__version__",
+    "Station",
+    "Trip",
+    "clear_station_cache",
+    "download_ridership_data",
+    "fetch_all_stations",
+    "find_station",
+    "generate_ridership_charts",
+    "generate_station_map",
+    "list_available_years",
+    "load_ridership",
+    "pretty_print_station",
+    "ridership_summary",
+    "system_summary",
+]
 

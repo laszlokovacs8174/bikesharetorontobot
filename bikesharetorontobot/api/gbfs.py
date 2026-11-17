@@ -8,8 +8,8 @@ Fetches raw JSON from the two GBFS endpoints:
 Data source: https://open.toronto.ca/dataset/bike-share-toronto/
 """
 
-import requests
-from .._config import STATION_INFO_URL, STATION_STATUS_URL, STATION_FETCH_TIMEOUT
+from .._config import STATION_FETCH_TIMEOUT, STATION_INFO_URL, STATION_STATUS_URL
+from ._http import session
 
 
 def fetch_station_information() -> list[dict]:
@@ -19,7 +19,7 @@ def fetch_station_information() -> list[dict]:
     Returns a list of station dicts with fields: station_id, name, lat, lon,
     capacity, address, physical_configuration, is_charging_station, groups, etc.
     """
-    resp = requests.get(STATION_INFO_URL, timeout=STATION_FETCH_TIMEOUT)
+    resp = session.get(STATION_INFO_URL, timeout=STATION_FETCH_TIMEOUT)
     resp.raise_for_status()
     return resp.json()["data"]["stations"]
 
@@ -32,6 +32,6 @@ def fetch_station_status() -> list[dict]:
     num_bikes_available, num_docks_available, num_bikes_available_types,
     is_installed, is_renting, is_returning, last_reported, etc.
     """
-    resp = requests.get(STATION_STATUS_URL, timeout=STATION_FETCH_TIMEOUT)
+    resp = session.get(STATION_STATUS_URL, timeout=STATION_FETCH_TIMEOUT)
     resp.raise_for_status()
     return resp.json()["data"]["stations"]

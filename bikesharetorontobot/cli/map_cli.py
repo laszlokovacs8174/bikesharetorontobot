@@ -11,58 +11,77 @@ Usage
     python3 -m bikesharetorontobot map serve --host 0.0.0.0 --port 8080
 """
 
+from __future__ import annotations
 
-def run(args: list[str]) -> None:
-    """Parse and execute the map subcommand."""
-    import argparse
-    from ..viz.map_viz import generate_station_map, serve_map
+import argparse
 
-    parser = argparse.ArgumentParser(
-        description="Generate an interactive Bike Share Toronto station map"
-    )
-    parser.add_argument(
+
+def _output_options() -> argparse.ArgumentParser:
+    """Options shared by ``map`` and ``map serve`` (ignored when serving)."""
+    parent = argparse.ArgumentParser(add_help=False)
+    parent.add_argument(
         "-o",
         "--output",
         default=None,
         help="Output HTML file path (default: data/bikeshare_map_TIMESTAMP.html)",
     )
-    parser.add_argument(
+    parent.add_argument(
         "--no-browser",
         action="store_true",
         help="Do not open the map in the browser automatically",
     )
+    return parent
 
-    # Subcommands
-    subparsers = parser.add_subparsers(dest="subcommand")
 
-    serve_parser = subparsers.add_parser(
+def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
+    """Register the ``map`` command."""
+    parser = subparsers.add_parser(
+        "map",
+        help="Interactive live station map",
+        parents=[_output_options()],
+    )
+    commands = parser.add_subparsers(dest="map_command")
+
+    serve = commands.add_parser(
         "serve",
         help="Serve the live map via HTTP (accessible from your phone)",
+        parents=[_output_options()],
     )
-    serve_parser.add_argument(
+    serve.add_argument(
         "--host",
         default="0.0.0.0",
         help="Host to bind to (default: 0.0.0.0 — all interfaces)",
     )
-    serve_parser.add_argument(
+    serve.add_argument(
         "--port",
         type=int,
         default=8080,
         help="Port to listen on (default: 8080)",
     )
-    serve_parser.add_argument(
+    serve.add_argument(
         "--tunnel",
         action="store_true",
         help="Create a public Ngrok URL so you can access the map from anywhere "
-             "(your phone on cellular — requires 'pip install pyngrok')",
+        "(your phone on cellular — requires 'pip install \"bikesharetorontobot[tunnel]\"')",
     )
+    serve.set_defaults(func=run)
 
-    parsed = parser.parse_args(args)
+    parser.set_defaults(func=run)
+    return parser
 
-    if parsed.subcommand == "serve":
-        serve_map(host=parsed.host, port=parsed.port, tunnel=parsed.tunnel)
-    else:
-        generate_station_map(
-            output_path=parsed.output,
-            open_in_browser=not parsed.no_browser,
-        )
+
+def run(args: argparse.Namespace) -> int:
+    """Execute the map subcommand."""
+    if getattr(args, "map_command", None) == "serve":
+        from ..server import serve_map
+
+        serve_map(host=args.host, port=args.port, tunnel=args.tunnel)
+        return 0
+
+    from ..viz.map_viz import generate_station_map
+
+    generate_station_map(
+        output_path=args.output,
+        open_in_browser=not args.no_browser,
+    )
+    return 0

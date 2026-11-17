@@ -8,15 +8,27 @@ Uses live station data from the [GBFS feed](https://open.toronto.ca/dataset/bike
 
 ## Quick start
 
+Requires **Python 3.9+**.
+
 ```bash
-# Install
-pip install -r requirements.txt
+# Install the package and its runtime dependencies
+pip install -e .
 
 # Run the full system report
 python3 -m bikesharetorontobot
 
+# …or use the console script
+bikesharetorontobot
+
 # Open the interactive map
 python3 -m bikesharetorontobot map
+```
+
+Optional extras:
+
+```bash
+pip install -e ".[tunnel]"   # public ngrok URL for "map serve --tunnel"
+pip install -e ".[dev]"      # pytest, ruff, mypy
 ```
 
 ---
@@ -25,6 +37,9 @@ python3 -m bikesharetorontobot map
 
 ```
 python3 -m bikesharetorontobot [command] [options]
+bikesharetorontobot [command] [options]      # console script
+bikesharetorontobot --help                  # list commands
+bikesharetorontobot --version
 ```
 
 | Command | Description |
@@ -34,11 +49,12 @@ python3 -m bikesharetorontobot [command] [options]
 | `stations search <query>` | Search stations by name, address, or ID |
 | `stations station <id>` | Show live info for a specific station |
 | `ridership download <year>` | Download historical trip data for a year (2014–2026) |
-| `ridership summary <year>` | Summarise trips for a year |
-| `ridership summary <year> --sample 5000` | Sample the first N trips for a quick peek |
+| `ridership summary <year>` | Summarise trips for a year (all quarters/months in the archive) |
+| `ridership summary <year> --sample 5000` | Read a capped sample spread evenly across the year's files |
 | **`ridership viz`** | **Interactive ridership charts by year (opens in browser)** |
 | `ridership viz --years 2022 2023 2024` | Charts for specific years only |
-| `ridership viz --sample 10000` | Sample a different number of trips per year |
+| `ridership viz --sample 10000` | Cap the trip sample per year (spread across months) |
+| `ridership viz --sample 0` | Count every trip in every year (slow, memory-heavy) |
 | `ridership viz -o ~/Desktop/charts.html` | Save charts to a custom path |
 | `ridership viz --no-browser` | Generate charts without opening browser |
 | **`map`** | **Interactive live station map (opens in browser)** |
@@ -88,7 +104,7 @@ The `map serve` command starts a lightweight HTTP server so you can access the m
 # Serve on your local network (default)
 python3 -m bikesharetorontobot map serve
 
-# Serve with a public URL (requires ngrok auth token)
+# Serve with a public URL (requires `pip install "bikesharetorontobot[tunnel]"`)
 python3 -m bikesharetorontobot map serve --tunnel
 ```
 
@@ -134,6 +150,29 @@ python3 -m bikesharetorontobot ridership viz -o ~/Desktop/ridership.html
 
 The chart page loads **Chart.js** from CDN (no extra Python dependencies needed) and opens automatically in your browser.
 
+### How the ridership files are read
+
+The City publishes each year as a ZIP that usually contains **several CSVs** — four
+quarterly files for 2017–2019, twelve (occasionally eleven) monthly files for
+2020–2023 and 2025, and a single yearly CSV for 2024 and 2026. The loader reads
+**every file in the archive**, so "year" really means the whole year.
+
+`--sample N` caps the number of trips but spreads the cap across the archive:
+with a 5 000-trip sample of a monthly year you get roughly 400 trips from each
+month, not the first 5 000 rows of January. Samples are deterministic, not random.
+Because the charts then show sample counts rather than yearly totals, the totals
+chart is labelled accordingly — use `--sample 0` when you need real annual totals.
+
+Two more data quirks are handled for you:
+
+- 2014/2015 is published as an **aggregate origin–destination matrix** rather than
+  trip records. Those years cannot be expanded into trips, so the loader raises a
+  clear `UnsupportedDatasetError` instead of returning empty trips.
+- 2016–2023 exports use different column names (`trip_start_time`,
+  `from_station_name`, `Trip  Duration`, …), and 2014–2017 timestamps are mostly
+  day-first (`D/M/YYYY`) while 2018+ are month-first (`M/D/YYYY`). Column aliases
+  and per-file date handling are applied automatically.
+
 ---
 
 ## 📋 Full Report Example
@@ -176,43 +215,121 @@ $ python3 -m bikesharetorontobot
 ```
 bikesharetorontobot/
 ├── README.md
-├── pyproject.toml              # Package metadata & build config
-├── requirements.txt            # Dependencies
+├── LICENSE                     # MIT
+├── CHANGELOG.md                # Release history
+├── pyproject.toml              # Package metadata, deps, ruff/mypy/pytest config
+├── requirements.txt            # Runtime dependencies only
 ├── data/                       # Downloaded ridership data & map exports
+├── .github/workflows/ci.yml    # Lint, type-check, tests (3.9–3.13)
+├── tests/                      # pytest suite (offline by default)
+│   ├── conftest.py             # Shared fixtures (stations, trips)
+│   ├── test_api_gbfs.py        # GBFS client + retry session
+│   ├── test_api_ridership.py   # Downloader
+│   ├── test_cli.py             # Argument tree, dispatch, exit codes
+│   ├── test_colours.py         # Marker colour thresholds
+│   ├── test_config.py          # URLs, paths, timeouts, cache, year→file map
+│   ├── test_map_viz.py         # Map payload / colour wiring / escaping
+│   ├── test_network.py         # Live-data contract tests (`-m network`)
+│   ├── test_ridership_viz.py   # Charts HTML builder
+│   ├── test_server.py          # HTTP server + /api/stations caching
+│   ├── test_station_model.py   # Station dataclass, GBFS merge, ratios
+│   ├── test_station_service.py # Merge, summary, search, cache
+│   ├── test_trip_model.py      # Trip parsing (all historical schemas)
+│   ├── test_trip_service.py    # Archives, sampling, summaries
+│   ├── test_trip_xlsx.py       # 2016 workbook / 2014-2015 rejection
+│   └── test_viz_html.py        # Generated page smoke tests
 └── bikesharetorontobot/
-    ├── __init__.py             # Package root — convenience re-exports
-    ├── __main__.py             # CLI entry point (python3 -m)
-    ├── _config.py              # Central config — URLs, timeouts, paths
+    ├── __init__.py             # Package root — public re-exports (`__all__`)
+    ├── __main__.py             # `python3 -m` entry point
+    ├── _config.py              # Central config — URLs, timeouts, cache, paths
+    ├── formatting.py           # Human-readable station output (CLI only)
+    ├── server.py               # Threaded map server + /api/stations feed
     ├── api/
+    │   ├── _http.py            # Shared requests session (retries, UA)
     │   ├── gbfs.py             # GBFS live station API client
     │   └── ridership.py        # Historical ridership downloader
     ├── models/
-    │   ├── station.py          # Station data model (dataclass)
-    │   └── trip.py             # Trip data model (dataclass)
+    │   ├── station.py          # Station dataclass + GBFS merge
+    │   └── trip.py             # Trip dataclass + schema normalisation
     ├── services/
     │   ├── station_service.py  # Station logic — fetch, merge, cache, search
     │   └── trip_service.py     # Trip logic — load, parse, summarise
     ├── cli/
+    │   ├── __init__.py         # Single argparse tree + main() + errors
     │   ├── report.py           # Full system report (default command)
     │   ├── stations_cli.py     # "stations" subcommand
     │   ├── ridership_cli.py    # "ridership" subcommand
     │   └── map_cli.py          # "map" subcommand
     └── viz/
         ├── colours.py          # Marker colour helpers
-        ├── map_viz.py          # Interactive HTML map generator
-        └── ridership_viz.py    # Interactive ridership charts by year
+        ├── map_viz.py          # Map payload + HTML rendering
+        ├── ridership_viz.py    # Ridership chart data + HTML rendering
+        ├── templates/
+        │   ├── map.html        # Map page ($placeholders)
+        │   └── ridership.html  # Charts page ($placeholders)
 ```
+
+### Architecture
+
+Dependencies flow one way: `cli`/`viz` → `services` → `api`/`models` → `_config`.
+
+- **`api/`** performs network I/O only (no business rules).
+- **`services/`** orchestrates: merge GBFS rows, cache, summarise, load archives.
+- **`models/`** are pure dataclasses with parsing helpers.
+- **`viz/`** turns data into HTML; templates live outside Python so they can be
+  edited/linted as HTML/JS.
+- **`cli/`** and **`server.py`** are the only places that print or serve.
 
 ---
 
-## Dependencies
+## Requirements
+
+- **Python 3.9+**
 
 | Package | Version | Purpose |
 |---|---|---|
 | `requests` | >= 2.28.0 | HTTP requests (GBFS API, ridership downloads) |
-| `openpyxl` | >= 3.1.0 | Read XLSX ridership files (2014–2016) |
-| `folium` | >= 0.15.0 | Map generation (Leaflet wrapper) |
-| `pyngrok` (optional) | >= 8.0.0 | Public tunnel for remote map access |
+| `openpyxl` | >= 3.1.0 | Read the 2016 XLSX ridership workbook |
+| `pyngrok` (extra) | >= 8.0.0 | Public tunnel for remote map access (`.[tunnel]`) |
+
+The map is generated as standalone HTML with **Leaflet** loaded from a CDN —
+no Python mapping library is required.
+
+---
+
+## Development
+
+```bash
+# Install with test/lint dependencies
+pip install -e ".[dev]"
+
+# Tests (offline; network contract tests are deselected)
+pytest
+
+# Coverage
+pytest --cov=bikesharetorontobot --cov-report=term-missing
+
+# Live-data contract tests (GBFS schema, year-file availability)
+pytest -m network
+
+# Lint / type-check
+ruff check .
+mypy
+```
+
+The XLSX tests are skipped automatically when `openpyxl` is not installed.
+
+---
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `[ERROR] Could not reach the data source` | The GBFS feed or Open Data portal is unreachable/rate-limited. Requests retry 3× with backoff; try again shortly. |
+| `UnsupportedDatasetError` for 2014/2015 | Those years are published as an aggregate origin–destination matrix, not trip records, and cannot be expanded into trips. |
+| `map serve --tunnel` warns that pyngrok is missing | `pip install -e ".[tunnel]"` (and set an ngrok auth token). |
+| Map shows every station as grey | The station has no live status entry (installed/renting = 0). Offline stations are excluded from the empty/full counts. |
+| Charts show low "Total Trips" values | You are looking at a sample. Use `ridership viz --sample 0` for full-year totals (slow, memory-heavy). |
 
 ---
 
@@ -225,16 +342,17 @@ All settings can be overridden via environment variables:
 | `BST_DATA_DIR` | `./data` | Directory for downloaded files |
 | `BST_STATION_TIMEOUT` | `15` | Station data fetch timeout (seconds) |
 | `BST_DOWNLOAD_TIMEOUT` | `120` | Ridership download timeout (seconds) |
+| `BST_CACHE_TTL` | `30` | In-memory station cache lifetime (seconds) |
 
 ---
 
 ## Data sources
 
 - **Live stations**: [Bike Share Toronto GBFS feed](https://open.toronto.ca/dataset/bike-share-toronto/) (real-time)
-- **Historical trips**: [Bike Share Toronto Ridership Data](https://open.toronto.ca/dataset/bike-share-toronto-ridership-data/) (2014–2026)
+- **Historical trips**: [Bike Share Toronto Ridership Data](https://open.toronto.ca/dataset/bike-share-toronto-ridership-data/) (2016–2026 readable; 2014/2015 are published only as aggregate origin–destination matrices)
 
 ---
 
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE).

@@ -9,16 +9,20 @@ from datetime import datetime, timezone
 from ..api.ridership import list_available_years
 from ..services.station_service import (
     fetch_all_stations as fetch_all_stations,
+)
+from ..services.station_service import (
     system_summary as system_summary,
 )
 from ..services.trip_service import (
     load_ridership as load_ridership,
+)
+from ..services.trip_service import (
     ridership_summary as ridership_summary,
 )
 
 
-def run() -> None:
-    """Print a full system report to stdout."""
+def run(args=None) -> int:
+    """Print a full system report to stdout (default command)."""
     print("=" * 54)
     print("        Bike Share Toronto Bot")
     print("=" * 54)
@@ -61,7 +65,7 @@ def run() -> None:
     )
 
     # ---- Top stations from live data ----
-    print("\n>> Busiest stations right now (most bikes available):")
+    print("\n>> Most stocked stations right now (most bikes available):")
     stations = fetch_all_stations()
     sorted_stations = sorted(
         [s for s in stations.values() if s.is_installed],
@@ -94,4 +98,5 @@ def run() -> None:
     print("    python3 -m bikesharetorontobot stations     -- station tools")
     print("    python3 -m bikesharetorontobot ridership    -- ridership tools")
     print("=" * 54)
+    return 0
 

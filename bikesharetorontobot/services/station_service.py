@@ -10,24 +10,22 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Optional
 
+from .._config import CACHE_TTL_SECONDS
 from ..api.gbfs import fetch_station_information, fetch_station_status
 from ..models.station import Station
 
-
 # ── Simple in-memory cache ──────────────────────────────────────
 
+_CACHE_KEY = "stations"
 _cache: dict[str, tuple[dict[str, Station], datetime]] = {}
 
 
-def _cache_key() -> str:
-    """Cache key is just 'stations' — simple TTL-based cache."""
-    return "stations"
-
-
-def _is_cache_valid(key: str, ttl_seconds: int = 30) -> bool:
+def _is_cache_valid(key: str, ttl_seconds: Optional[int] = None) -> bool:
     """Check if a cached entry is still within its TTL."""
     if key not in _cache:
         return False
+    if ttl_seconds is None:
+        ttl_seconds = CACHE_TTL_SECONDS
     _, cached_at = _cache[key]
     elapsed = (datetime.now(timezone.utc) - cached_at).total_seconds()
     return elapsed < ttl_seconds
@@ -56,44 +54,19 @@ def build_station_map(
     dict[str, Station]
         station_id -> resolved Station.
     """
-    by_id: dict[str, dict] = {}
+    by_id: dict[str, Station] = {}
+
+    status_by_id = {
+        row["station_id"]: row for row in status if row.get("station_id")
+    }
 
     for s in info:
-        sid = s["station_id"]
-        by_id[sid] = {
-            "station_id": sid,
-            "name": s.get("name", ""),
-            "lat": s.get("lat"),
-            "lon": s.get("lon"),
-            "address": s.get("address", ""),
-            "capacity": s.get("capacity", 0),
-            "physical_configuration": s.get("physical_configuration", ""),
-            "is_charging_station": s.get("is_charging_station", False),
-            "groups": s.get("groups", []),
-        }
+        sid = s.get("station_id")
+        if not sid:
+            continue
+        by_id[sid] = Station.from_gbfs(s, status_by_id.get(sid))
 
-    for s in status:
-        sid = s["station_id"]
-        if sid in by_id:
-            by_id[sid].update(
-                {
-                    "num_bikes_available": s.get("num_bikes_available", 0),
-                    "num_bikes_disabled": s.get("num_bikes_disabled", 0),
-                    "num_docks_available": s.get("num_docks_available", 0),
-                    "num_docks_disabled": s.get("num_docks_disabled", 0),
-                    "num_mechanical": s.get("num_bikes_available_types", {}).get(
-                        "mechanical", 0
-                    ),
-                    "num_ebike": s.get("num_bikes_available_types", {}).get("ebike", 0),
-                    "status": s.get("status", "UNKNOWN"),
-                    "is_installed": bool(s.get("is_installed", 0)),
-                    "is_renting": bool(s.get("is_renting", 0)),
-                    "is_returning": bool(s.get("is_returning", 0)),
-                    "last_reported": s.get("last_reported", 0),
-                }
-            )
-
-    return {sid: Station.from_dict(data) for sid, data in by_id.items()}
+    return by_id
 
 
 def fetch_all_stations(use_cache: bool = True) -> dict[str, Station]:
@@ -114,16 +87,15 @@ def fetch_all_stations(use_cache: bool = True) -> dict[str, Station]:
         station_id -> Station.
     """
     if use_cache:
-        key = _cache_key()
-        if _is_cache_valid(key):
-            return _cache[key][0]
+        if _is_cache_valid(_CACHE_KEY):
+            return _cache[_CACHE_KEY][0]
 
     info = fetch_station_information()
     status = fetch_station_status()
     stations = build_station_map(info, status)
 
     if use_cache:
-        _cache[_cache_key()] = (stations, datetime.now(timezone.utc))
+        _cache[_CACHE_KEY] = (stations, datetime.now(timezone.utc))
 
     return stations
 
@@ -162,6 +134,7 @@ class SystemSummary(dict):
     # that falls through to the underlying dict storage.
     __annotations__ = {
         "total_stations": int,
+        "active_stations": int,
         "total_capacity": int,
         "total_bikes_available": int,
         "total_docks_available": int,
@@ -180,6 +153,11 @@ def system_summary() -> SystemSummary:
     """
     Compute a high-level snapshot of the entire Bike Share Toronto system.
 
+    Empty/full counts only include stations that are installed and renting
+    (``Station.is_online``); stations with no live status are not called
+    "empty" or "full". Capacity and availability totals cover every
+    station in the feed.
+
     Returns
     -------
     SystemSummary
@@ -195,12 +173,14 @@ def system_summary() -> SystemSummary:
     total_disabled_bikes = sum(s.num_bikes_disabled for s in stations.values())
     total_disabled_docks = sum(s.num_docks_disabled for s in stations.values())
 
-    empty_stations = sum(1 for s in stations.values() if s.is_empty)
-    full_stations = sum(1 for s in stations.values() if s.is_full)
+    active = [s for s in stations.values() if s.is_online]
+    empty_stations = sum(1 for s in active if s.is_empty)
+    full_stations = sum(1 for s in active if s.is_full)
     charging_stations = sum(1 for s in stations.values() if s.is_charging_station)
 
     return SystemSummary(
         total_stations=len(stations),
+        active_stations=len(active),
         total_capacity=total_capacity,
         total_bikes_available=total_bikes,
         total_docks_available=total_docks,
@@ -269,40 +249,3 @@ def get_station(
     Station or None
     """
     return stations.get(station_id)
-
-
-# ── Pretty-printing ──────────────────────────────────────────────
-
-
-def _ts_to_str(ts: Optional[int]) -> str:
-    """Convert a Unix timestamp to a readable string."""
-    if not ts:
-        return "N/A"
-    dt = datetime.fromtimestamp(ts, tz=timezone.utc)
-    return dt.strftime("%Y-%m-%d %H:%M:%S UTC")
-
-
-def pretty_print_station(station: Station) -> None:
-    """Print a station's info in a human-readable format."""
-    print(
-        f"\n  Station:    {station.name}  "
-        f"(ID: {station.station_id})"
-    )
-    print(f"  Address:    {station.address or 'N/A'}")
-    print(f"  Location:   {station.lat or '?'}, {station.lon or '?'}")
-    print(
-        f"  Available:  {station.num_bikes_available} bikes"
-        f"  ({station.num_mechanical} mech / "
-        f"{station.num_ebike} ebike)"
-    )
-    print(
-        f"  Docks:      {station.num_docks_available} free"
-        f"  /  {station.capacity} total"
-    )
-    print(
-        f"  Status:     {station.status}  "
-        f"(installed={station.is_installed}, "
-        f"renting={station.is_renting})"
-    )
-    print(f"  Groups:     {', '.join(station.groups)}")
-    print(f"  Updated:    {_ts_to_str(station.last_reported)}")
