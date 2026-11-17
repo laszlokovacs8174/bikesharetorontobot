@@ -74,5 +74,6 @@ ignore = ["E501"]
 [tool.mypy]
 files = ["bikesharetorontobot"]
 ignore_missing_imports = true
+disable_error_code = ["import-untyped"]
 warn_unused_ignores = false
 warn_redundant_casts = false
