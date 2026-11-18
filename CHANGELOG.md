@@ -6,6 +6,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.1.1] — 2026-11-17
+
+### Fixed
+
+- The station map no longer shows CARTO's “API KEY REQUIRED” watermark. CARTO
+  now requires a key for its basemap tiles, so the map defaults to
+  OpenStreetMap tiles, which need no account or key (attribution included).
+
+### Added
+
+- Configurable basemap provider: `BST_MAP_TILES` (`osm` default, `carto`,
+  `custom`), `BST_CARTO_API_KEY` / `BST_CARTO_STYLE` for CARTO, and
+  `BST_MAP_TILE_URL` / `BST_MAP_TILE_ATTRIBUTION` / `BST_MAP_TILE_MAX_ZOOM` for
+  any custom tile service. Misconfiguration falls back to OpenStreetMap with a
+  warning instead of rendering a blank map.
+
 ## [1.1.0] — 2026-11-17
 
 ### Fixed

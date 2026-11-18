@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from bikesharetorontobot.models.station import Station
 from bikesharetorontobot.viz.map_viz import _build_map_html
+from bikesharetorontobot.viz.tiles import TileSource, carto_tile_source
 
 
 def _station(index: int) -> Station:
@@ -40,7 +41,7 @@ def _summary() -> dict:
     }
 
 
-def _html(auto_update: bool = False) -> str:
+def _html(auto_update: bool = False, tile_source: TileSource | None = None) -> str:
     stations = {s.station_id: s for s in (_station(i) for i in range(3))}
     with patch(
         "bikesharetorontobot.viz.map_viz.fetch_all_stations",
@@ -49,7 +50,11 @@ def _html(auto_update: bool = False) -> str:
         "bikesharetorontobot.viz.map_viz.fetch_system_summary",
         return_value=_summary(),
     ):
-        return _build_map_html(auto_update=auto_update, api_endpoint="/api/stations")
+        return _build_map_html(
+            auto_update=auto_update,
+            api_endpoint="/api/stations",
+            tile_source=tile_source,
+        )
 
 
 class TestMapHtml:
@@ -85,3 +90,15 @@ class TestMapHtml:
         assert "leaflet@1.9.4" in html
         assert 'id="map"' in html
         assert "Looking for a bike" in html
+
+    def test_default_basemap_is_openstreetmap(self) -> None:
+        html = _html()
+        assert "tile.openstreetmap.org/{z}/{x}/{y}.png" in html
+        assert "basemaps.cartocdn.com" not in html
+        assert "OpenStreetMap" in html
+
+    def test_carto_basemap_is_injected(self) -> None:
+        html = _html(tile_source=carto_tile_source("test-key"))
+        assert "basemaps.cartocdn.com/rastertiles/light_all/" in html
+        assert "key=test-key" in html
+        assert "tile.openstreetmap.org" not in html

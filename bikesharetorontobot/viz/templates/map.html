@@ -100,10 +100,12 @@ var map = L.map('map', {
     zoomControl: true,
 });
 
-L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>',
-    subdomains: 'abcd',
-    maxZoom: 19,
+// ---- Base map (OpenStreetMap by default; CARTO/custom via env) ----
+var TILE = ${tile_source};
+L.tileLayer(TILE.url, {
+    attribution: TILE.attribution,
+    maxZoom: TILE.maxZoom,
+    subdomains: TILE.subdomains,
 }).addTo(map);
 
 // ---- Helper: create markers ----

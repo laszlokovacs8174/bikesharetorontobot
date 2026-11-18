@@ -18,6 +18,7 @@ status refreshes without a full page reload.
 import html
 import json
 import webbrowser
+from dataclasses import asdict
 from datetime import datetime
 from importlib.resources import files
 from pathlib import Path
@@ -33,9 +34,9 @@ from ..services.station_service import (
     system_summary as fetch_system_summary,
 )
 from .colours import OFFLINE, bike_colour, dock_colour, ebike_colour
+from .tiles import TileSource, resolve_tile_source
 
 API_ENDPOINT = "/api/stations"
-
 
 
 def _load_template(name: str) -> Template:
@@ -183,7 +184,11 @@ def generate_station_map(
     return output_path
 
 
-def _build_map_html(auto_update: bool = False, api_endpoint: str = "") -> str:
+def _build_map_html(
+    auto_update: bool = False,
+    api_endpoint: str = "",
+    tile_source: Optional[TileSource] = None,
+) -> str:
     """
     Build and return the complete HTML page as a string.
 
@@ -195,7 +200,11 @@ def _build_map_html(auto_update: bool = False, api_endpoint: str = "") -> str:
     api_endpoint : str
         The URL path (e.g. "/api/stations") to poll for fresh data.
         Only used when ``auto_update`` is True.
+    tile_source : TileSource or None
+        Basemap tiles to use. Defaults to :func:`~.tiles.resolve_tile_source`
+        (OpenStreetMap unless configured otherwise).
     """
+    tile_source = tile_source or resolve_tile_source()
     json_data, timestamp_str, summary = build_station_json()
     data = json.loads(json_data)
 
@@ -336,6 +345,7 @@ document.addEventListener('visibilitychange', function() {{
         full_stations=f"{summary['full_stations']:,}",
         auto_update_html=auto_update_html,
         auto_update_js=auto_update_js,
+        tile_source=json.dumps(asdict(tile_source)),
     )
 
     return html

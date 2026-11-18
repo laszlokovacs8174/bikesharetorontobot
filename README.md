@@ -69,7 +69,7 @@ bikesharetorontobot --version
 
 ## 🗺️ Interactive Map
 
-The interactive map is the centrepiece of the toolbox. It generates a standalone HTML page using **Leaflet** and **CartoDB** tiles.
+The interactive map is the centrepiece of the toolbox. It generates a standalone HTML page using **Leaflet** with **OpenStreetMap** tiles by default (CARTO's basemap is optional — see [Basemaps](#basemaps)).
 
 ### Three toggleable views
 
@@ -85,6 +85,33 @@ The interactive map is the centrepiece of the toolbox. It generates a standalone
 - **Size** indicates station capacity (bigger circle = more docks)
 - **Click** any marker for a detailed popup with live counts
 - **Hover** shows a quick tooltip
+
+### Basemaps
+
+The map uses **OpenStreetMap** tiles by default — no account or key, with the
+required “© OpenStreetMap contributors” attribution.
+
+CARTO's pale basemap needs an API key now (keyless requests only return an
+“API KEY REQUIRED” placeholder tile). If you prefer it:
+
+1. Request a free key at <https://carto.com/basemaps/apikey> (free up to
+   5M requests/month for non-commercial use).
+2. Export it before generating/serving the map:
+
+```bash
+export BST_MAP_TILES=carto
+export BST_CARTO_API_KEY=your-key
+# optional: BST_CARTO_STYLE=voyager (default: light_all)
+```
+
+Any other tile service can be used with `BST_MAP_TILES=custom` plus
+`BST_MAP_TILE_URL` / `BST_MAP_TILE_ATTRIBUTION` (e.g. a self-hosted or Esri
+layer). If a key is missing or the provider is unknown, the map falls back to
+OpenStreetMap with a warning instead of showing a blank/watermarked map.
+
+**Note:** generated HTML embeds the tile URL (and CARTO key, if set). `data/` is
+gitignored, and regenerating maps/serving again is required after changing the
+configuration.
 
 ### 📍 My Location
 
@@ -330,6 +357,7 @@ The XLSX tests are skipped automatically when `openpyxl` is not installed.
 | `map serve --tunnel` warns that pyngrok is missing | `pip install -e ".[tunnel]"` (and set an ngrok auth token). |
 | Map shows every station as grey | The station has no live status entry (installed/renting = 0). Offline stations are excluded from the empty/full counts. |
 | Charts show low "Total Trips" values | You are looking at a sample. Use `ridership viz --sample 0` for full-year totals (slow, memory-heavy). |
+| Map shows “API KEY REQUIRED” tiles | An old generated map (before 1.1.1) or `BST_MAP_TILES=carto` without a key. Regenerate the map; set `BST_CARTO_API_KEY`, or unset `BST_MAP_TILES` to use OpenStreetMap. |
 
 ---
 
@@ -343,6 +371,12 @@ All settings can be overridden via environment variables:
 | `BST_STATION_TIMEOUT` | `15` | Station data fetch timeout (seconds) |
 | `BST_DOWNLOAD_TIMEOUT` | `120` | Ridership download timeout (seconds) |
 | `BST_CACHE_TTL` | `30` | In-memory station cache lifetime (seconds) |
+| `BST_MAP_TILES` | `osm` | Basemap provider: `osm`, `carto`, or `custom` |
+| `BST_CARTO_API_KEY` | *(empty)* | CARTO basemap key (required for `carto`) |
+| `BST_CARTO_STYLE` | `light_all` | CARTO raster style (`light_all`, `voyager`, …) |
+| `BST_MAP_TILE_URL` | *(empty)* | Custom Leaflet tile URL (for `custom`) |
+| `BST_MAP_TILE_ATTRIBUTION` | *(empty)* | Attribution for the custom provider |
+| `BST_MAP_TILE_MAX_ZOOM` | `19` | Zoom ceiling for the custom provider |
 
 ---
 
