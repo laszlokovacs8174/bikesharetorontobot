@@ -7,8 +7,19 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
-  body { margin:0; padding:0; }
-  #map { width:100vw; height:100vh; }
+  html, body { height:100%; margin:0; padding:0; overflow:hidden; }
+  #map { width:100%; height:100%; }
+  .leaflet-control-zoom a {
+    width: 34px; height: 34px; line-height: 34px; font-size: 20px;
+  }
+  .embed-warning {
+    position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
+    z-index: 10000; background: #fff3cd; color: #856404;
+    padding: 8px 14px; border-radius: 6px; font-family: sans-serif;
+    font-size: 12px; box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+    display: none; max-width: 90vw;
+  }
+  .embed-warning a { color: #856404; font-weight: bold; cursor: pointer; }
   .legend-card {
     position: fixed; bottom: 30px; right: 14px; z-index: 9999;
     background: white; padding: 10px 14px; border-radius: 8px;
@@ -52,6 +63,12 @@
 <body>
 <div id="map"></div>
 
+<div class="embed-warning" id="embedWarning">
+  This map is embedded in a preview. If the scroll wheel scrolls the page
+  instead of zooming, open the map in a browser tab (or use the +/− buttons).
+  <a onclick="document.getElementById('embedWarning').style.display='none';">Dismiss</a>
+</div>
+
 <div class="summary-card">
   <b>🚲 Bike Share Toronto</b><br>
   <span id="summary-timestamp" style="font-size:11px;color:#666;">${timestamp}</span>
@@ -79,6 +96,9 @@
   <span style="color:#999;">●</span> Offline / no data<br>
   <hr style="margin:4px 0;">
   <span>◯ Size = station capacity</span>
+  <div style="margin-top:4px;color:#777;font-size:10px;">
+    Scroll / double-click to zoom · +/− buttons · drag to pan
+  </div>
 </div>
 
 <div class="locate-btn" id="locateBtn" title="Show my location">
@@ -98,7 +118,56 @@ var map = L.map('map', {
     center: [43.6532, -79.3832],
     zoom: 13,
     zoomControl: true,
+    scrollWheelZoom: true,
+    wheelDebounceTime: 40,
+    wheelPxPerZoomLevel: 60,
+    zoomDelta: 1,
+    zoomSnap: 0.5,
+    keyboard: true,
 });
+map.scrollWheelZoom.enable();
+map.getContainer().setAttribute('tabindex', '0');
+map.on('click', function () { map.getContainer().focus(); });
+
+// Zoom by one wheel step, clamped to the tile layer's min/max zoom.
+var WHEEL_STEP = map.options.zoomSnap || 1;
+function zoomBy(delta) {
+    var target = map.getZoom() + delta;
+    var min = map.getMinZoom();
+    var max = map.getMaxZoom();
+    map.setZoom(Math.max(min, Math.min(max, target)));
+}
+
+// Fallback: if Leaflet's wheel handler is disabled or does not run (some
+// extensions/embeds consume wheel events), zoom manually. Leaflet calls
+// preventDefault() when it handles the event, so defaultPrevented tells us.
+map.getContainer().addEventListener('wheel', function (e) {
+    if (e.ctrlKey || e.defaultPrevented) return;
+    e.preventDefault();
+    zoomBy(e.deltaY > 0 ? -WHEEL_STEP : WHEEL_STEP);
+}, { passive: false });
+
+// The info cards are siblings of #map, so wheel events over them never reach
+// Leaflet. Forward them so scrolling anywhere on the page zooms the map.
+function forwardWheelToMap(el) {
+    if (!el) return;
+    el.addEventListener('wheel', function (e) {
+        if (e.ctrlKey) return;
+        e.preventDefault();
+        zoomBy(e.deltaY > 0 ? -WHEEL_STEP : WHEEL_STEP);
+    }, { passive: false });
+}
+forwardWheelToMap(document.querySelector('.summary-card'));
+forwardWheelToMap(document.querySelector('.legend-card'));
+
+// Warn when the page is embedded (previews often swallow wheel events).
+if (window.self !== window.top) {
+    var embedWarning = document.getElementById('embedWarning');
+    if (embedWarning) embedWarning.style.display = 'block';
+}
+console.info('Map zoom: scrollWheelZoom=' + map.scrollWheelZoom.enabled() +
+    ', maxZoom=' + map.getMaxZoom() +
+    ', framed=' + (window.self !== window.top));
 
 // ---- Base map (OpenStreetMap by default; CARTO/custom via env) ----
 var TILE = ${tile_source};

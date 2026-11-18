@@ -6,6 +6,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.1.2] — 2026-11-17
+
+### Fixed
+
+- **Scroll-wheel zoom on the map.** Wheel zoom is now explicitly enabled after
+  map creation, and a fallback handler zooms manually if Leaflet's own handler
+  is disabled or does not run (some extensions/embeds consume wheel events).
+  Scrolling over the summary/legend cards now zooms too (they sit outside the
+  map, so Leaflet never saw those events), and the page is scroll-locked so the
+  wheel cannot move the document instead.
+- **Tile `maxZoom` was `undefined` in the generated page** (JSON snake_case
+  `max_zoom` vs JS `TILE.maxZoom`), so the map had no maximum zoom and could
+  zoom past level 19 into blank tiles. It is now a number and clamps at 19.
+
+### Changed
+
+- The map container is focusable (`tabindex="0"`) so keyboard `+`/`−` zoom works
+  after clicking the map; zoom buttons are larger, and the legend shows the
+  zoom/pan controls.
+- A dismissible notice appears when the page is embedded in a preview, where
+  the host may intercept wheel events.
+
 ## [1.1.1] — 2026-11-17
 
 ### Fixed

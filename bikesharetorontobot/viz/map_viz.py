@@ -18,7 +18,6 @@ status refreshes without a full page reload.
 import html
 import json
 import webbrowser
-from dataclasses import asdict
 from datetime import datetime
 from importlib.resources import files
 from pathlib import Path
@@ -345,7 +344,14 @@ document.addEventListener('visibilitychange', function() {{
         full_stations=f"{summary['full_stations']:,}",
         auto_update_html=auto_update_html,
         auto_update_js=auto_update_js,
-        tile_source=json.dumps(asdict(tile_source)),
+        tile_source=json.dumps(
+            {
+                "url": tile_source.url,
+                "attribution": tile_source.attribution,
+                "maxZoom": tile_source.max_zoom,
+                "subdomains": tile_source.subdomains,
+            }
+        ),
     )
 
     return html

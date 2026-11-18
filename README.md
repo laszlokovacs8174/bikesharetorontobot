@@ -85,6 +85,7 @@ The interactive map is the centrepiece of the toolbox. It generates a standalone
 - **Size** indicates station capacity (bigger circle = more docks)
 - **Click** any marker for a detailed popup with live counts
 - **Hover** shows a quick tooltip
+- **Scroll** or **double-click** to zoom, **drag** to pan, or use the +/− buttons / keyboard `+` `−`
 
 ### Basemaps
 
@@ -358,6 +359,7 @@ The XLSX tests are skipped automatically when `openpyxl` is not installed.
 | Map shows every station as grey | The station has no live status entry (installed/renting = 0). Offline stations are excluded from the empty/full counts. |
 | Charts show low "Total Trips" values | You are looking at a sample. Use `ridership viz --sample 0` for full-year totals (slow, memory-heavy). |
 | Map shows “API KEY REQUIRED” tiles | An old generated map (before 1.1.1) or `BST_MAP_TILES=carto` without a key. Regenerate the map; set `BST_CARTO_API_KEY`, or unset `BST_MAP_TILES` to use OpenStreetMap. |
+| Mouse wheel does not zoom the map | Regenerate the map and hard-reload the tab (pre-1.1.2 pages lacked the fallback). Wheel zoom now works over the map **and** over the info cards; use +/− or double-click if a browser extension hijacks scrolling. Trackpad *pinch* is browser page-zoom, not map zoom. |
 
 ---
 

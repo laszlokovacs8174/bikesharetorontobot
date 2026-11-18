@@ -102,3 +102,47 @@ class TestMapHtml:
         assert "basemaps.cartocdn.com/rastertiles/light_all/" in html
         assert "key=test-key" in html
         assert "tile.openstreetmap.org" not in html
+
+    def test_tile_max_zoom_is_numeric(self) -> None:
+        html = _html()
+        assert '"maxZoom": 19' in html
+        assert '"max_zoom"' not in html
+
+    def test_custom_tile_max_zoom_is_injected(self) -> None:
+        source = TileSource(
+            url="https://tiles.example.com/{z}/{x}/{y}.png",
+            attribution="&copy; Example",
+            max_zoom=17,
+        )
+        assert '"maxZoom": 17' in _html(tile_source=source)
+
+    def test_zoom_is_explicitly_enabled(self) -> None:
+        html = _html()
+        assert "scrollWheelZoom: true" in html
+        assert "map.scrollWheelZoom.enable()" in html
+        assert "wheelDebounceTime: 40" in html
+        assert "wheelPxPerZoomLevel: 60" in html
+        assert "keyboard: true" in html
+
+    def test_wheel_fallback_and_card_forwarding(self) -> None:
+        html = _html()
+        assert "e.defaultPrevented" in html
+        assert "addEventListener('wheel'" in html
+        assert "forwardWheelToMap(document.querySelector('.summary-card'))" in html
+        assert "forwardWheelToMap(document.querySelector('.legend-card'))" in html
+
+    def test_map_container_is_focusable(self) -> None:
+        assert "setAttribute('tabindex', '0')" in _html()
+
+    def test_page_cannot_scroll_and_zoom_buttons_are_larger(self) -> None:
+        html = _html()
+        assert "overflow:hidden" in html
+        assert "#map { width:100%; height:100%; }" in html
+        assert ".leaflet-control-zoom a" in html
+        assert "width: 34px" in html
+
+    def test_zoom_hint_and_embed_warning(self) -> None:
+        html = _html()
+        assert "Scroll / double-click to zoom" in html
+        assert "embedWarning" in html
+        assert "window.self !== window.top" in html
