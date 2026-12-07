@@ -18,12 +18,12 @@ status refreshes without a full page reload.
 import html
 import json
 import webbrowser
-from datetime import datetime
+from datetime import datetime, timezone, tzinfo
 from importlib.resources import files
 from pathlib import Path
 from string import Template
 from typing import Optional
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .._config import DATA_DIR
 from ..services.station_service import (
@@ -36,6 +36,14 @@ from .colours import OFFLINE, bike_colour, dock_colour, ebike_colour
 from .tiles import TileSource, resolve_tile_source
 
 API_ENDPOINT = "/api/stations"
+
+# The map shows timestamps in Toronto local time. ``ZoneInfo`` needs a system
+# tz database; on platforms without one (e.g. Windows without ``tzdata``) fall
+# back to UTC so map generation never crashes on a missing zone.
+try:
+    _TORONTO_TZ: tzinfo = ZoneInfo("America/Toronto")
+except ZoneInfoNotFoundError:  # pragma: no cover - depends on host tzdata
+    _TORONTO_TZ = timezone.utc
 
 
 def _load_template(name: str) -> Template:
@@ -58,7 +66,7 @@ def build_station_json(silent: bool = False) -> tuple[str, str, dict]:
     """
     stations = fetch_all_stations()
     summary = fetch_system_summary()
-    timestamp_str = datetime.now(ZoneInfo("America/Toronto")).strftime(
+    timestamp_str = datetime.now(_TORONTO_TZ).strftime(
         "%Y-%m-%d %H:%M:%S %Z"
     )
 
@@ -78,7 +86,7 @@ def build_station_json(silent: bool = False) -> tuple[str, str, dict]:
         groups = ", ".join(s.groups)
         online = s.is_online
         last_str = (
-            datetime.fromtimestamp(s.last_reported, tz=ZoneInfo("America/Toronto")).strftime("%H:%M %Z")
+            datetime.fromtimestamp(s.last_reported, tz=_TORONTO_TZ).strftime("%H:%M %Z")
             if s.last_reported
             else "N/A"
         )

@@ -17,6 +17,7 @@ from ..formatting import pretty_print_station
 from ..services.station_service import (
     fetch_all_stations,
     find_station,
+    get_station,
     system_summary,
 )
 
@@ -69,7 +70,7 @@ def run(args: argparse.Namespace) -> int:
         return 0
 
     stations = fetch_all_stations()
-    station_obj = stations.get(args.station_id)
+    station_obj = get_station(stations, args.station_id)
     if station_obj:
         pretty_print_station(station_obj)
     else:

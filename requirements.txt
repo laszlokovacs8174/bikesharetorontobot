@@ -3,4 +3,5 @@
 # For tests/linting use:     pip install "bikesharetorontobot[dev]"
 requests>=2.28.0
 openpyxl>=3.1.0
+tzdata; platform_system == "Windows"
 

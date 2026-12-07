@@ -7,7 +7,7 @@ Bike Share Toronto data.
 
 from __future__ import annotations
 
-__version__ = "1.1.2"
+__version__ = "1.1.3"
 
 # ── Convenience re-exports for common use-cases ────────────────
 # These make the package easier to use as a library:

@@ -256,12 +256,15 @@ bikesharetorontobot/
 │   ├── test_cli.py             # Argument tree, dispatch, exit codes
 │   ├── test_colours.py         # Marker colour thresholds
 │   ├── test_config.py          # URLs, paths, timeouts, cache, year→file map
+│   ├── test_main.py            # `python -m` entry point + console script
 │   ├── test_map_viz.py         # Map payload / colour wiring / escaping
 │   ├── test_network.py         # Live-data contract tests (`-m network`)
+│   ├── test_report.py          # Full system report (default command)
 │   ├── test_ridership_viz.py   # Charts HTML builder
 │   ├── test_server.py          # HTTP server + /api/stations caching
 │   ├── test_station_model.py   # Station dataclass, GBFS merge, ratios
 │   ├── test_station_service.py # Merge, summary, search, cache
+│   ├── test_tiles.py           # Basemap provider resolution (OSM/CARTO/custom)
 │   ├── test_trip_model.py      # Trip parsing (all historical schemas)
 │   ├── test_trip_service.py    # Archives, sampling, summaries
 │   ├── test_trip_xlsx.py       # 2016 workbook / 2014-2015 rejection
@@ -269,6 +272,7 @@ bikesharetorontobot/
 └── bikesharetorontobot/
     ├── __init__.py             # Package root — public re-exports (`__all__`)
     ├── __main__.py             # `python3 -m` entry point
+    ├── py.typed                # PEP 561 marker — ships type information
     ├── _config.py              # Central config — URLs, timeouts, cache, paths
     ├── formatting.py           # Human-readable station output (CLI only)
     ├── server.py               # Threaded map server + /api/stations feed
@@ -290,6 +294,7 @@ bikesharetorontobot/
     │   └── map_cli.py          # "map" subcommand
     └── viz/
         ├── colours.py          # Marker colour helpers
+        ├── tiles.py            # Basemap tile providers (OSM/CARTO/custom)
         ├── map_viz.py          # Map payload + HTML rendering
         ├── ridership_viz.py    # Ridership chart data + HTML rendering
         ├── templates/
@@ -300,13 +305,19 @@ bikesharetorontobot/
 ### Architecture
 
 Dependencies flow one way: `cli`/`viz` → `services` → `api`/`models` → `_config`.
+The `cli` package also calls two thin `api.ridership` helpers directly
+(`list_available_years`, `download_ridership_data`) for year metadata and
+file downloads, since these need no orchestration.
 
 - **`api/`** performs network I/O only (no business rules).
 - **`services/`** orchestrates: merge GBFS rows, cache, summarise, load archives.
 - **`models/`** are pure dataclasses with parsing helpers.
 - **`viz/`** turns data into HTML; templates live outside Python so they can be
   edited/linted as HTML/JS.
-- **`cli/`** and **`server.py`** are the only places that print or serve.
+- **`cli/`** and **`server.py`** own user-facing output and serving. The
+  `services/` and `api/` layers emit occasional `[INFO]`/`[WARN]`/`[ERROR]`
+  progress lines (e.g. "downloading …", "openpyxl missing") but hold no
+  presentation/reporting logic.
 
 ---
 
@@ -318,10 +329,14 @@ Dependencies flow one way: `cli`/`viz` → `services` → `api`/`models` → `_c
 |---|---|---|
 | `requests` | >= 2.28.0 | HTTP requests (GBFS API, ridership downloads) |
 | `openpyxl` | >= 3.1.0 | Read the 2016 XLSX ridership workbook |
+| `tzdata` (Windows only) | latest | System time-zone data for `America/Toronto` timestamps |
 | `pyngrok` (extra) | >= 8.0.0 | Public tunnel for remote map access (`.[tunnel]`) |
 
 The map is generated as standalone HTML with **Leaflet** loaded from a CDN —
-no Python mapping library is required.
+no Python mapping library is required. The map prints `America/Toronto`
+timestamps via `zoneinfo`; on Windows (which ships no system tz database) the
+`tzdata` package is installed automatically, and the code falls back to UTC if
+a zone is ever unavailable.
 
 ---
 

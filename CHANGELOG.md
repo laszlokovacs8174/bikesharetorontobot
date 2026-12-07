@@ -6,6 +6,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.1.3] — 2026-12-07
+
+### Fixed
+
+- Map generation no longer crashes on platforms without a system tz database
+  (e.g. Windows). `America/Toronto` timestamps now fall back to UTC if the zone
+  is unavailable, and `tzdata` is installed automatically on Windows.
+
+### Added
+
+- `py.typed` marker (PEP 561) so downstream users and type checkers get the
+  package's type hints.
+
+### Changed
+
+- The `stations station <id>` command now uses the service-layer `get_station()`
+  helper instead of reading the dict directly.
+- README architecture notes and project tree now list the previously
+  undocumented tests (`test_main`, `test_report`, `test_tiles`), `viz/tiles.py`
+  and `py.typed`, and describe the `[INFO]`/`[WARN]` progress output that the
+  service/api layers emit.
+
 ## [1.1.2] — 2026-11-17
 
 ### Fixed
