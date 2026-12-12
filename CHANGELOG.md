@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `map serve --domain <name>` reuses a stable ngrok domain (claimed in the
+  ngrok dashboard) for the public tunnel URL, so the address can be bookmarked
+  across sessions instead of changing on every launch. `serve_map()` accepts a
+  matching `domain=` argument.
+
 ## [1.1.3] — 2026-12-07
 
 ### Fixed

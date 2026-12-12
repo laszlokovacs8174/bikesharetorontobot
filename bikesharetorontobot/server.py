@@ -14,7 +14,7 @@ import threading
 import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Callable, Optional, Type
+from typing import Any, Callable, Optional, Type
 
 from ._config import CACHE_TTL_SECONDS, DATA_DIR
 from .viz.map_viz import API_ENDPOINT, _build_map_html, build_station_json
@@ -100,6 +100,7 @@ def serve_map(
     host: str = "0.0.0.0",
     port: int = 8080,
     tunnel: bool = False,
+    domain: Optional[str] = None,
 ) -> None:
     """
     Generate the live map and serve it via a lightweight HTTP server.
@@ -114,6 +115,11 @@ def serve_map(
     tunnel : bool
         If True, create a public Ngrok URL so you can access the map from
         anywhere (e.g. your phone on cellular data).
+    domain : str, optional
+        Stable ngrok domain for the tunnel, e.g. ``"my-map.ngrok-free.app"``.
+        The domain must be claimed in your ngrok dashboard first. When given,
+        the tunnel keeps the same public URL across restarts; ignored unless
+        ``tunnel`` is True.
     """
     print("[INFO] Fetching live station data ...")
     html = _build_map_html(auto_update=True, api_endpoint=API_ENDPOINT)
@@ -135,7 +141,10 @@ def serve_map(
         try:
             from pyngrok import ngrok
 
-            public_url = ngrok.connect(actual_port, "http")
+            options: dict[str, Any] = {"domain": domain} if domain else {}
+            tunnel_info = ngrok.connect(str(actual_port), "http", **options)
+            # pyngrok >= 5 returns an NgrokTunnel object; older versions a str.
+            public_url = getattr(tunnel_info, "public_url", None) or str(tunnel_info)
             print(f"[INFO] Ngrok tunnel opened → {public_url}")
         except ImportError:
             print(

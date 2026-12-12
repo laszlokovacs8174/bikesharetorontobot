@@ -153,6 +153,13 @@ class TestMapCommand:
         assert args.port == 9999
         assert args.no_browser is True
 
+    def test_serve_tunnel_flags_parse(self) -> None:
+        args = cli.build_parser().parse_args(
+            ["map", "serve", "--tunnel", "--domain", "my-map.ngrok-free.app"]
+        )
+        assert args.tunnel is True
+        assert args.domain == "my-map.ngrok-free.app"
+
     def test_serve_dispatch(self, monkeypatch) -> None:
         import bikesharetorontobot.server as server
 
@@ -160,4 +167,6 @@ class TestMapCommand:
         monkeypatch.setattr(server, "serve_map", lambda **kwargs: calls.append(kwargs))
 
         assert cli.main(["map", "serve", "--port", "9999"]) == 0
-        assert calls == [{"host": "0.0.0.0", "port": 9999, "tunnel": False}]
+        assert calls == [
+            {"host": "0.0.0.0", "port": 9999, "tunnel": False, "domain": None}
+        ]

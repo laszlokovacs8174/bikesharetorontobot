@@ -134,3 +134,85 @@ class TestServeMap:
         assert "192.168.1.5:8080" in out
         assert "Server stopped" in out
         assert list(tmp_path.glob("bikeshare_map_*.html"))
+
+    def test_tunnel_passes_domain_to_ngrok(self, tmp_path, monkeypatch) -> None:
+        import sys
+        import types
+
+        import bikesharetorontobot.server as server
+
+        class FakeServer:
+            server_address = ("127.0.0.1", 8080)
+
+            def serve_forever(self) -> None:
+                raise KeyboardInterrupt
+
+            def server_close(self) -> None:
+                pass
+
+        calls = []
+        fake_ngrok = types.ModuleType("pyngrok.ngrok")
+        fake_ngrok.connect = lambda addr, proto, **options: (  # type: ignore[attr-defined]
+            calls.append((addr, proto, options))
+            or "https://my-map.ngrok-free.app"
+        )
+        fake_ngrok.kill = lambda: None  # type: ignore[attr-defined]
+        fake_pkg = types.ModuleType("pyngrok")
+        fake_pkg.ngrok = fake_ngrok  # type: ignore[attr-defined]
+        monkeypatch.setitem(sys.modules, "pyngrok", fake_pkg)
+
+        monkeypatch.setattr(server, "DATA_DIR", tmp_path)
+        monkeypatch.setattr(server, "_build_map_html", lambda **kwargs: "<html></html>")
+        monkeypatch.setattr(
+            server,
+            "build_station_json",
+            lambda silent=False: (PAYLOAD, "now", {}),
+        )
+        monkeypatch.setattr(server, "make_server", lambda *args, **kwargs: FakeServer())
+        monkeypatch.setattr(server, "_local_ip", lambda: "192.168.1.5")
+
+        server.serve_map(port=9999, tunnel=True, domain="my-map.ngrok-free.app")
+
+        assert calls == [("8080", "http", {"domain": "my-map.ngrok-free.app"})]
+
+    def test_tunnel_without_domain_opens_random_url(
+        self, tmp_path, monkeypatch
+    ) -> None:
+        import sys
+        import types
+
+        import bikesharetorontobot.server as server
+
+        class FakeServer:
+            server_address = ("127.0.0.1", 8080)
+
+            def serve_forever(self) -> None:
+                raise KeyboardInterrupt
+
+            def server_close(self) -> None:
+                pass
+
+        calls = []
+        fake_ngrok = types.ModuleType("pyngrok.ngrok")
+        fake_ngrok.connect = lambda addr, proto, **options: (  # type: ignore[attr-defined]
+            calls.append((addr, proto, options))
+            or "https://red-herring.ngrok-free.app"
+        )
+        fake_ngrok.kill = lambda: None  # type: ignore[attr-defined]
+        fake_pkg = types.ModuleType("pyngrok")
+        fake_pkg.ngrok = fake_ngrok  # type: ignore[attr-defined]
+        monkeypatch.setitem(sys.modules, "pyngrok", fake_pkg)
+
+        monkeypatch.setattr(server, "DATA_DIR", tmp_path)
+        monkeypatch.setattr(server, "_build_map_html", lambda **kwargs: "<html></html>")
+        monkeypatch.setattr(
+            server,
+            "build_station_json",
+            lambda silent=False: (PAYLOAD, "now", {}),
+        )
+        monkeypatch.setattr(server, "make_server", lambda *args, **kwargs: FakeServer())
+        monkeypatch.setattr(server, "_local_ip", lambda: "192.168.1.5")
+
+        server.serve_map(port=9999, tunnel=True)
+
+        assert calls == [("8080", "http", {})]

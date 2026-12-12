@@ -64,6 +64,7 @@ bikesharetorontobot --version
 | `map serve --port 9090` | Serve on a custom port |
 | `map serve --host 127.0.0.1` | Serve on localhost only |
 | **`map serve --tunnel`** | **Create a public Ngrok URL for access anywhere** |
+| `map serve --tunnel --domain my-map.ngrok-free.app` | Reuse a stable ngrok domain for the public URL |
 
 ---
 
@@ -134,6 +135,10 @@ python3 -m bikesharetorontobot map serve
 
 # Serve with a public URL (requires `pip install "bikesharetorontobot[tunnel]"`)
 python3 -m bikesharetorontobot map serve --tunnel
+
+# Keep the same public URL across restarts (claim a free static domain at
+# https://dashboard.ngrok.com/domains, then pass it with --domain)
+python3 -m bikesharetorontobot map serve --tunnel --domain my-map.ngrok-free.app
 ```
 
 You'll see URLs printed:
@@ -141,6 +146,11 @@ You'll see URLs printed:
 - **Network** — http://192.168.x.x:8080 (any device on your Wi-Fi)
 - **API** — http://127.0.0.1:8080/api/stations (JSON data feed)
 - **Public** (with `--tunnel`) — https://xxxx.ngrok.io (anywhere, even cellular)
+
+The tunnel only works while this machine stays awake, online, and the server
+process is running. Free ngrok URLs are random on every launch unless you pass
+`--domain` with a static domain from your ngrok dashboard. On macOS, wrap the
+command in `caffeinate -s` to stop the machine from sleeping while it serves.
 
 ---
 

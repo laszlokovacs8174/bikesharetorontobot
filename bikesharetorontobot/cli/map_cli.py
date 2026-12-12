@@ -9,6 +9,7 @@ Usage
     python3 -m bikesharetorontobot map serve              # live HTTP server
     python3 -m bikesharetorontobot map serve --port 9090
     python3 -m bikesharetorontobot map serve --host 0.0.0.0 --port 8080
+    python3 -m bikesharetorontobot map serve --tunnel --domain my-map.ngrok-free.app
 """
 
 from __future__ import annotations
@@ -64,6 +65,12 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         help="Create a public Ngrok URL so you can access the map from anywhere "
         "(your phone on cellular — requires 'pip install \"bikesharetorontobot[tunnel]\"')",
     )
+    serve.add_argument(
+        "--domain",
+        default=None,
+        help="Stable ngrok domain for the public URL, e.g. my-map.ngrok-free.app "
+        "(claim it in your ngrok dashboard first; only used with --tunnel)",
+    )
     serve.set_defaults(func=run)
 
     parser.set_defaults(func=run)
@@ -75,7 +82,12 @@ def run(args: argparse.Namespace) -> int:
     if getattr(args, "map_command", None) == "serve":
         from ..server import serve_map
 
-        serve_map(host=args.host, port=args.port, tunnel=args.tunnel)
+        serve_map(
+            host=args.host,
+            port=args.port,
+            tunnel=args.tunnel,
+            domain=args.domain,
+        )
         return 0
 
     from ..viz.map_viz import generate_station_map
