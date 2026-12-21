@@ -48,6 +48,8 @@ bikesharetorontobot --version
 | `stations system` | Live Bike Share Toronto system summary |
 | `stations search <query>` | Search stations by name, address, or ID |
 | `stations station <id>` | Show live info for a specific station |
+| `stations near --lat 43.6453 --lon -79.3806` | Nearest stations with straight-line distance |
+| `stations export -o stations.geojson` | Export live stations as GeoJSON (for QGIS etc.) |
 | `ridership download <year>` | Download historical trip data for a year (2014–2026) |
 | `ridership summary <year>` | Summarise trips for a year (all quarters/months in the archive) |
 | `ridership summary <year> --sample 5000` | Read a capped sample spread evenly across the year's files |
@@ -57,6 +59,8 @@ bikesharetorontobot --version
 | `ridership viz --sample 0` | Count every trip in every year (slow, memory-heavy) |
 | `ridership viz -o ~/Desktop/charts.html` | Save charts to a custom path |
 | `ridership viz --no-browser` | Generate charts without opening browser |
+| `ridership od 2026` | Rank origin → destination station pairs for a year |
+| `ridership od 2026 --geojson flows.geojson` | …and export the flows as GeoJSON LineStrings |
 | **`map`** | **Interactive live station map (opens in browser)** |
 | `map -o ~/Desktop/map.html` | Save map to a custom path |
 | `map --no-browser` | Generate map without opening browser |
@@ -121,7 +125,8 @@ Tap the **"📍 Find me"** button (bottom-right of the map, above the legend) to
 
 1. **Show your current location** — a blue dot with an accuracy circle appears on the map
 2. **Follow you as you move** — the map auto-pans to keep your position centred
-3. **Tap again** to stop tracking and remove the dot
+3. **See the nearest stations** — a panel lists the five closest stations with straight-line distance and live bike / dock / e-bike counts (tap a row to zoom to it)
+4. **Tap again** to stop tracking and remove the dot
 
 This uses your browser's built-in **Geolocation API** (uses GPS on phones). Works great with the `map serve --tunnel` command — open the public URL on your phone while biking to see nearby stations in real time!
 
@@ -213,6 +218,64 @@ Two more data quirks are handled for you:
 
 ---
 
+## 🧭 GIS & data export
+
+Everything geospatial uses only the Python standard library (haversine
+great-circle maths) — no GIS packages are required. Exports are RFC 7946
+GeoJSON (coordinates in `[lon, lat]` order), ready for QGIS, ArcGIS,
+kepler.gl or geojson.io.
+
+### Nearest stations (CLI)
+
+```bash
+python3 -m bikesharetorontobot stations near --lat 43.6453 --lon -79.3806
+python3 -m bikesharetorontobot stations near --lat 43.6453 --lon -79.3806 \
+    --limit 10 --radius 500 --online-only
+```
+
+Distances are straight-line ("as the crow flies") and accurate to roughly
+0.5%. The map's **📍 Find me** panel shows the same five nearest stations,
+computed in the browser.
+
+### Stations as GeoJSON
+
+```bash
+python3 -m bikesharetorontobot stations export -o stations.geojson
+```
+
+Point features carry live properties (`num_bikes_available`,
+`num_docks_available`, `num_ebike`, `capacity`, `is_online`, `bike_ratio`, …).
+A saved export doubles as a station-coordinate snapshot for
+`ridership od --coords` (see below).
+
+### Origin → destination flows
+
+```bash
+# Top 25 pairs for 2026 (streams every row — nothing held in memory)
+python3 -m bikesharetorontobot ridership od 2026 --top 25
+
+# Faster sample plus GeoJSON output
+python3 -m bikesharetorontobot ridership od 2026 --sample 20000 --geojson flows.geojson
+
+# Resolve station IDs from a saved export (offline — no live GBFS call)
+python3 -m bikesharetorontobot ridership od 2026 --coords stations.geojson --geojson flows.geojson
+```
+
+Trips are joined to coordinates by station ID. Trip exports mix `7037`,
+`7037.0` and empty IDs, so IDs are normalised before matching, and the command
+prints how many trips resolved, were skipped (no coordinates), or were
+excluded because start == destination. Live GBFS only knows **current**
+stations: in a 20 000-trip 2026 sample about 94% of trips resolved, and most
+of the rest reference retired stations or carry an empty ID. Retired IDs are
+resolved by exact station name when live GBFS is used, or by passing
+`--coords` with a stations export (or setting `BST_STATION_COORDS`). Flow
+GeoJSON uses straight-line LineStrings with `trips` and `distance_m`
+properties — it is not a cycling route.
+
+Use `--min-trips` to drop noisy pairs and `--sample 0` to read every row.
+
+---
+
 ## 📋 Full Report Example
 
 ```
@@ -266,6 +329,7 @@ bikesharetorontobot/
 │   ├── test_cli.py             # Argument tree, dispatch, exit codes
 │   ├── test_colours.py         # Marker colour thresholds
 │   ├── test_config.py          # URLs, paths, timeouts, cache, year→file map
+│   ├── test_geo_service.py     # Distances, nearest stations, OD flows, GeoJSON
 │   ├── test_main.py            # `python -m` entry point + console script
 │   ├── test_map_viz.py         # Map payload / colour wiring / escaping
 │   ├── test_network.py         # Live-data contract tests (`-m network`)
@@ -294,8 +358,9 @@ bikesharetorontobot/
     │   ├── station.py          # Station dataclass + GBFS merge
     │   └── trip.py             # Trip dataclass + schema normalisation
     ├── services/
+    │   ├── geo_service.py      # Distances, nearest stations, OD flows, GeoJSON
     │   ├── station_service.py  # Station logic — fetch, merge, cache, search
-    │   └── trip_service.py     # Trip logic — load, parse, summarise
+    │   └── trip_service.py     # Trip logic — stream, parse, summarise
     ├── cli/
     │   ├── __init__.py         # Single argparse tree + main() + errors
     │   ├── report.py           # Full system report (default command)
@@ -404,6 +469,7 @@ All settings can be overridden via environment variables:
 | `BST_MAP_TILE_URL` | *(empty)* | Custom Leaflet tile URL (for `custom`) |
 | `BST_MAP_TILE_ATTRIBUTION` | *(empty)* | Attribution for the custom provider |
 | `BST_MAP_TILE_MAX_ZOOM` | `19` | Zoom ceiling for the custom provider |
+| `BST_STATION_COORDS` | *(empty)* | Station GeoJSON (from `stations export`) used to resolve station IDs in `ridership od` instead of live GBFS |
 
 ---
 

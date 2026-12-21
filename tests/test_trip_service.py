@@ -15,6 +15,7 @@ from bikesharetorontobot.models.trip import Trip
 from bikesharetorontobot.services.trip_service import (
     _member_month_range,
     _parse_csv_from_zip,
+    iter_ridership,
     load_ridership,
     ridership_summary,
 )
@@ -436,3 +437,49 @@ class TestMultiFileArchives:
             datetime(2017, 1, 13, 0, 0),
             datetime(2017, 10, 1, 0, 0, 1),
         ]
+
+
+class TestIterRidership:
+    """Streaming loader: same trips as load_ridership, yielded lazily."""
+
+    def test_matches_load_ridership(self, tmp_path, sample_trip_dicts) -> None:
+        buf = io.StringIO()
+        writer = csv.DictWriter(
+            buf, fieldnames=list(sample_trip_dicts[0].keys())
+        )
+        writer.writeheader()
+        writer.writerows(sample_trip_dicts)
+        path = tmp_path / "bikeshare-ridership-2025.zip"
+        with zipfile.ZipFile(path, "w") as zf:
+            zf.writestr("trips.csv", buf.getvalue())
+
+        with patch("bikesharetorontobot.services.trip_service.DATA_DIR", tmp_path):
+            streamed = list(iter_ridership(2025, download_if_missing=False))
+            loaded = load_ridership(2025, download_if_missing=False)
+
+        assert [t.trip_id for t in streamed] == [t.trip_id for t in loaded]
+        assert [t.start_station_id for t in streamed] == [
+            t.start_station_id for t in loaded
+        ]
+
+    def test_is_lazy(self, tmp_path) -> None:
+        _write_monthly_archive(tmp_path)
+        with patch("bikesharetorontobot.services.trip_service.DATA_DIR", tmp_path):
+            generator = iter_ridership(2025, download_if_missing=False)
+            first = next(generator)
+        assert first.trip_id == 1
+
+    def test_max_rows_matches_load_ridership(self, tmp_path) -> None:
+        _write_monthly_archive(tmp_path)
+        with patch("bikesharetorontobot.services.trip_service.DATA_DIR", tmp_path):
+            trips = list(iter_ridership(2025, download_if_missing=False, max_rows=12))
+        assert [t.trip_id for t in trips] == [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23]
+
+    def test_unknown_year_raises_on_iteration(self) -> None:
+        generator = iter_ridership(1999, download_if_missing=False)
+        with pytest.raises(ValueError, match="Unknown year"):
+            list(generator)
+
+    def test_missing_file_yields_nothing(self, tmp_path) -> None:
+        with patch("bikesharetorontobot.services.trip_service.DATA_DIR", tmp_path):
+            assert list(iter_ridership(2025, download_if_missing=False)) == []

@@ -4,7 +4,7 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.2.0] — 2026-12-21
 
 ### Added
 
@@ -12,6 +12,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   ngrok dashboard) for the public tunnel URL, so the address can be bookmarked
   across sessions instead of changing on every launch. `serve_map()` accepts a
   matching `domain=` argument.
+- **Geospatial tools with no new dependencies.** `stations near --lat --lon`
+  lists the closest stations with straight-line distance (`--limit`,
+  `--radius`, `--online-only`); `stations export` writes the live network as
+  RFC 7946 GeoJSON; `ridership od <year>` ranks origin → destination station
+  pairs (`--top`, `--sample`, `--min-trips`) with optional GeoJSON LineString
+  export (`--geojson`, `--coords`). The service layer adds `iter_ridership()`
+  for streaming a year's trips and `services/geo_service.py`
+  (`haversine_metres`, `nearest_stations`, `od_flows`, `stations_to_geojson`),
+  re-exported from the package root.
+- The map's **📍 Find me** button now shows a **Nearest stations** panel — the
+  five closest stations with straight-line distance and live bike / dock /
+  e-bike counts, refreshed after each geolocation update and on every
+  30-second auto-update refresh.
+- `BST_STATION_COORDS` points `ridership od` at a saved stations GeoJSON so
+  retired or re-IDed stations can still be resolved offline.
+
+### Changed
+
+- `load_ridership()` now delegates to the streaming `iter_ridership()`; the
+  returned trips and error behaviour are unchanged.
 
 ## [1.1.3] — 2026-12-07
 

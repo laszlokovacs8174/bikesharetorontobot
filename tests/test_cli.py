@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 import requests
 
 from bikesharetorontobot import __version__, cli
 from bikesharetorontobot.models.station import Station
+from bikesharetorontobot.models.trip import Trip
 
 
 def test_version(capsys) -> None:
@@ -89,6 +92,77 @@ class TestStationsCommand:
         assert cli.main(["stations", "station", "9999"]) == 0
         assert "not found" in capsys.readouterr().out
 
+    def test_near(self, monkeypatch, capsys) -> None:
+        import bikesharetorontobot.cli.stations_cli as stations_cli
+
+        stations = {
+            "7000": Station(
+                station_id="7000",
+                name="Union Station",
+                lat=43.6453,
+                lon=-79.3806,
+                num_bikes_available=5,
+                num_docks_available=15,
+            ),
+            "7001": Station(
+                station_id="7001",
+                name="Spadina Station",
+                lat=43.6675,
+                lon=-79.4036,
+            ),
+        }
+        monkeypatch.setattr(stations_cli, "fetch_all_stations", lambda: stations)
+
+        assert cli.main([
+            "stations", "near",
+            "--lat", "43.6453", "--lon", "-79.3806",
+            "--limit", "1",
+        ]) == 0
+        out = capsys.readouterr().out
+        assert "Stations near 43.6453, -79.3806" in out
+        assert "Union Station (7000)" in out
+        assert "5 bikes / 15 docks" in out
+        assert "Spadina Station" not in out
+
+    def test_near_with_radius_and_no_results(self, monkeypatch, capsys) -> None:
+        import bikesharetorontobot.cli.stations_cli as stations_cli
+
+        monkeypatch.setattr(stations_cli, "fetch_all_stations", lambda: {})
+        assert cli.main([
+            "stations", "near",
+            "--lat", "43.6453", "--lon", "-79.3806",
+            "--radius", "500",
+        ]) == 0
+        out = capsys.readouterr().out
+        assert "within 500 m" in out
+        assert "No stations found." in out
+
+    def test_near_rejects_bad_latitude(self, capsys) -> None:
+        assert cli.main(["stations", "near", "--lat", "123", "--lon", "0"]) == 2
+        assert "--lat must be between -90 and 90" in capsys.readouterr().out
+
+    def test_export_writes_geojson(self, monkeypatch, capsys, tmp_path) -> None:
+        import bikesharetorontobot.cli.stations_cli as stations_cli
+
+        station = Station(
+            station_id="7000",
+            name="Union Station",
+            lat=43.6453,
+            lon=-79.3806,
+            capacity=20,
+            num_bikes_available=5,
+        )
+        monkeypatch.setattr(
+            stations_cli, "fetch_all_stations", lambda: {"7000": station}
+        )
+        output = tmp_path / "stations.geojson"
+
+        assert cli.main(["stations", "export", "-o", str(output)]) == 0
+        data = json.loads(output.read_text(encoding="utf-8"))
+        assert data["type"] == "FeatureCollection"
+        assert len(data["features"]) == 1
+        assert "Wrote 1 stations" in capsys.readouterr().out
+
 
 class TestRidershipCommand:
     def test_summary(self, monkeypatch, capsys) -> None:
@@ -117,6 +191,124 @@ class TestRidershipCommand:
         monkeypatch.setattr(ridership_cli, "download_ridership_data", lambda year: None)
         assert cli.main(["ridership", "download", "2024"]) == 1
         assert "Download failed" in capsys.readouterr().out
+
+
+class TestRidershipOdCommand:
+    """``ridership od`` — ranked origin-destination flows."""
+
+    @staticmethod
+    def _coords(tmp_path):
+        path = tmp_path / "stations.geojson"
+        path.write_text(
+            json.dumps({
+                "type": "FeatureCollection",
+                "features": [
+                    {
+                        "type": "Feature",
+                        "geometry": {"type": "Point", "coordinates": [-79.3806, 43.6453]},
+                        "properties": {"station_id": "7000"},
+                    },
+                    {
+                        "type": "Feature",
+                        "geometry": {"type": "Point", "coordinates": [-79.4036, 43.6675]},
+                        "properties": {"station_id": "7001"},
+                    },
+                ],
+            }),
+            encoding="utf-8",
+        )
+        return path
+
+    @staticmethod
+    def _trips():
+        return [
+            Trip(
+                trip_id=1,
+                start_station_id=7000,
+                end_station_id=7001,
+                start_station_name="Union Station",
+                end_station_name="Spadina Station",
+            ),
+            Trip(
+                trip_id=2,
+                start_station_id=7000,
+                end_station_id=7001,
+                start_station_name="Union Station",
+                end_station_name="Spadina Station",
+            ),
+        ]
+
+    def test_text_output_with_coords(self, monkeypatch, capsys, tmp_path) -> None:
+        import bikesharetorontobot.cli.ridership_cli as ridership_cli
+
+        def no_network():
+            raise AssertionError("live stations must not be fetched with --coords")
+
+        monkeypatch.setattr(ridership_cli, "fetch_all_stations", no_network)
+        monkeypatch.setattr(
+            ridership_cli, "iter_ridership", lambda year, **kw: iter(self._trips())
+        )
+
+        assert cli.main([
+            "ridership", "od", "2026",
+            "--coords", str(self._coords(tmp_path)),
+        ]) == 0
+        out = capsys.readouterr().out
+        assert "2026 Origin-Destination Flows" in out
+        assert "Trips read: 2" in out
+        assert "Union Station → Spadina Station" in out
+        assert "Using station coordinates" in out
+
+    def test_geojson_written(self, monkeypatch, capsys, tmp_path) -> None:
+        import bikesharetorontobot.cli.ridership_cli as ridership_cli
+
+        monkeypatch.setattr(
+            ridership_cli, "iter_ridership", lambda year, **kw: iter(self._trips())
+        )
+        output = tmp_path / "flows.geojson"
+
+        assert cli.main([
+            "ridership", "od", "2026",
+            "--coords", str(self._coords(tmp_path)),
+            "--geojson", str(output),
+        ]) == 0
+        data = json.loads(output.read_text(encoding="utf-8"))
+        assert data["type"] == "FeatureCollection"
+        assert len(data["features"]) == 1
+        assert data["features"][0]["geometry"]["type"] == "LineString"
+        assert data["features"][0]["properties"]["trips"] == 2
+        assert "Wrote 1 flows" in capsys.readouterr().out
+
+    def test_live_coordinates_by_default(self, monkeypatch, capsys) -> None:
+        import bikesharetorontobot.cli.ridership_cli as ridership_cli
+
+        stations = {
+            "7000": Station(
+                station_id="7000", name="Union Station", lat=43.6453, lon=-79.3806
+            ),
+            "7001": Station(
+                station_id="7001", name="Spadina Station", lat=43.6675, lon=-79.4036
+            ),
+        }
+        monkeypatch.setattr(ridership_cli, "fetch_all_stations", lambda: stations)
+        monkeypatch.setattr(
+            ridership_cli, "iter_ridership", lambda year, **kw: iter(self._trips())
+        )
+
+        assert cli.main(["ridership", "od", "2026"]) == 0
+        assert "Union Station → Spadina Station" in capsys.readouterr().out
+
+    def test_empty_coords_file_returns_1(self, capsys, tmp_path) -> None:
+        path = tmp_path / "empty.geojson"
+        path.write_text(
+            json.dumps({"type": "FeatureCollection", "features": []}), encoding="utf-8"
+        )
+        assert cli.main(["ridership", "od", "2026", "--coords", str(path)]) == 1
+        assert "No station coordinates found" in capsys.readouterr().out
+
+    def test_bad_top_returns_2(self, capsys) -> None:
+        assert cli.main(["ridership", "od", "2026", "--top", "0"]) == 2
+        assert "--top must be at least 1" in capsys.readouterr().out
 
 
 class TestNetworkErrorHandling:

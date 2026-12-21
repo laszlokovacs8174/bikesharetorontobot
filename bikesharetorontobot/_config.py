@@ -14,6 +14,8 @@ Supports environment variable overrides:
     - ``BST_CARTO_STYLE``    — CARTO raster style (default: ``light_all``)
     - ``BST_MAP_TILE_URL`` / ``BST_MAP_TILE_ATTRIBUTION`` / ``BST_MAP_TILE_MAX_ZOOM``
       — custom tile provider settings (used when ``BST_MAP_TILES=custom``)
+    - ``BST_STATION_COORDS`` — station GeoJSON (e.g. from ``stations export``)
+      used to resolve station IDs in ``ridership od`` instead of live GBFS
 """
 
 import os
@@ -78,3 +80,10 @@ CARTO_STYLE = os.environ.get("BST_CARTO_STYLE", "light_all").strip()
 MAP_TILE_URL = os.environ.get("BST_MAP_TILE_URL", "").strip()
 MAP_TILE_ATTRIBUTION = os.environ.get("BST_MAP_TILE_ATTRIBUTION", "").strip()
 MAP_TILE_MAX_ZOOM = int(os.environ.get("BST_MAP_TILE_MAX_ZOOM", "19"))
+
+# --- Station coordinates for offline OD lookups ---
+#
+# ``ridership od`` joins trip station IDs to coordinates. Live GBFS only knows
+# current stations, so point this at a previously exported GeoJSON
+# (``stations export``) to resolve retired/re-IDed stations too.
+STATION_COORDS = os.environ.get("BST_STATION_COORDS", "").strip()

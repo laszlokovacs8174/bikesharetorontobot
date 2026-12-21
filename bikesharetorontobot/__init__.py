@@ -7,7 +7,7 @@ Bike Share Toronto data.
 
 from __future__ import annotations
 
-__version__ = "1.1.3"
+__version__ = "1.2.0"
 
 # ── Convenience re-exports for common use-cases ────────────────
 # These make the package easier to use as a library:
@@ -22,6 +22,12 @@ from .api.ridership import download_ridership_data, list_available_years
 from .formatting import pretty_print_station
 from .models.station import Station
 from .models.trip import Trip
+from .services.geo_service import (
+    haversine_metres,
+    nearest_stations,
+    od_flows,
+    stations_to_geojson,
+)
 from .services.station_service import (
     clear_cache as clear_station_cache,
 )
@@ -44,10 +50,14 @@ __all__ = [
     "find_station",
     "generate_ridership_charts",
     "generate_station_map",
+    "haversine_metres",
     "list_available_years",
     "load_ridership",
+    "nearest_stations",
+    "od_flows",
     "pretty_print_station",
     "ridership_summary",
+    "stations_to_geojson",
     "system_summary",
 ]
 

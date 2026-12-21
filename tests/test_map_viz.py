@@ -106,6 +106,18 @@ class TestPayload:
         assert "&lt;script&gt;" in marker["popup"]
         assert "<script>" not in marker["tooltip"]
 
+    def test_nearest_panel_metadata_is_plain(self) -> None:
+        """The client-side nearest panel needs raw fields, not popup HTML."""
+        marker = _only_station(
+            _payload({"7000": _station(name="St & Co <1>")})
+        )
+        assert marker["station_id"] == "7000"
+        assert marker["name"] == "St & Co <1>"
+        assert marker["num_bikes_available"] == 1
+        assert marker["num_docks_available"] == 1
+        assert marker["num_ebike"] == 0
+        assert marker["online"] is True
+
     def test_silent_mode_prints_nothing(self, capsys) -> None:
         _payload({"7000": _station()}, silent=True)
         assert capsys.readouterr().out == ""

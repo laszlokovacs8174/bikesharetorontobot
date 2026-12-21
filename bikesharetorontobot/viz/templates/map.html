@@ -58,6 +58,20 @@
     font-family: sans-serif; font-size: 11px; color: #856404;
     box-shadow: 0 2px 6px rgba(0,0,0,0.2); display: none; max-width: 220px;
   }
+  .nearby-card {
+    position: fixed; top: 200px; left: 10px; z-index: 9999;
+    background: white; padding: 10px 14px; border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.2); font-family: sans-serif;
+    font-size: 12px; line-height: 1.4; max-width: 280px;
+    display: none;
+  }
+  .nearby-card h4 { margin: 0 0 4px 0; font-size: 12px; }
+  .nearby-list { list-style: none; margin: 0; padding: 0; }
+  .nearby-list li {
+    padding: 3px 0; cursor: pointer; border-top: 1px solid #eee;
+  }
+  .nearby-list li:hover { background: #f4f4f4; }
+  .nearby-list .nearby-dist { color: #666; font-size: 11px; }
 </style>
 </head>
 <body>
@@ -83,6 +97,14 @@
            / Full: <span style="color:#5cb85c;">${full_stations}</span>
   </div>
   ${auto_update_html}
+</div>
+
+<div class="nearby-card" id="nearbyCard">
+  <h4>📍 Nearest stations</h4>
+  <ul class="nearby-list" id="nearbyList"></ul>
+  <div style="margin-top:4px;color:#777;font-size:10px;">
+    Straight-line distance · tap to zoom
+  </div>
 </div>
 
 <div class="legend-card" id="legend">
@@ -112,6 +134,8 @@
 var bikeData = ${bike_data};
 var dockData = ${dock_data};
 var ebikeData = ${ebike_data};
+// [lat, lon, station_id, name, bikes, docks, e-bikes, online]
+var stationsMeta = ${stations_meta};
 
 // ---- Init map ----
 var map = L.map('map', {
@@ -158,6 +182,7 @@ function forwardWheelToMap(el) {
     }, { passive: false });
 }
 forwardWheelToMap(document.querySelector('.summary-card'));
+forwardWheelToMap(document.querySelector('.nearby-card'));
 forwardWheelToMap(document.querySelector('.legend-card'));
 
 // Warn when the page is embedded (previews often swallow wheel events).
@@ -257,6 +282,65 @@ map.on('baselayerchange', function(e) {
 // ---- Scale ----
 L.control.scale({ position: 'bottomleft', metric: true, imperial: true }).addTo(map);
 
+// ---- Nearest stations (straight-line distance from your location) ----
+var EARTH_RADIUS_M = 6371008.8;
+var NEARBY_LIMIT = 5;
+var lastUserLatLng = null;
+var nearbyCard = document.getElementById('nearbyCard');
+var nearbyList = document.getElementById('nearbyList');
+
+function haversineMetres(lat1, lon1, lat2, lon2) {
+    function rad(deg) { return deg * Math.PI / 180; }
+    var dLat = rad(lat2 - lat1);
+    var dLon = rad(lon2 - lon1);
+    var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(rad(lat1)) * Math.cos(rad(lat2)) *
+        Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+function formatDistance(metres) {
+    if (metres < 1000) return Math.round(metres) + ' m';
+    return (metres / 1000).toFixed(1) + ' km';
+}
+
+function showNearestStations(lat, lon) {
+    if (!nearbyCard || !nearbyList) return;
+    var rows = stationsMeta.map(function(d) {
+        return {
+            lat: d[0], lon: d[1], id: d[2], name: d[3],
+            bikes: d[4], docks: d[5], ebikes: d[6], online: d[7],
+            distance: haversineMetres(lat, lon, d[0], d[1]),
+        };
+    });
+    rows.sort(function(a, b) { return a.distance - b.distance; });
+    rows = rows.slice(0, NEARBY_LIMIT);
+
+    nearbyList.innerHTML = '';
+    rows.forEach(function(r) {
+        var li = document.createElement('li');
+        var nameSpan = document.createElement('span');
+        nameSpan.textContent = r.name + (r.online ? '' : ' (offline)');
+        var detail = document.createElement('div');
+        detail.className = 'nearby-dist';
+        detail.textContent = formatDistance(r.distance) + ' · ' +
+            r.bikes + '🚲 ' + r.docks + '🅿️ ' + r.ebikes + '⚡';
+        li.appendChild(nameSpan);
+        li.appendChild(detail);
+        li.addEventListener('click', function() {
+            map.setView([r.lat, r.lon], 17);
+        });
+        nearbyList.appendChild(li);
+    });
+    nearbyCard.style.display = 'block';
+}
+
+function refreshNearby() {
+    if (lastUserLatLng && nearbyCard && nearbyCard.style.display === 'block') {
+        showNearestStations(lastUserLatLng.lat, lastUserLatLng.lng);
+    }
+}
+
 // ---- Geolocation (My Location) ----
 var userMarker = null;
 var userAccuracy = null;
@@ -305,6 +389,9 @@ function onLocationFound(e) {
     } else {
         userMarker.setLatLng(latlng);
     }
+
+    lastUserLatLng = latlng;
+    showNearestStations(latlng.lat, latlng.lng);
 
     locateBtn.classList.remove('locating');
     if (isFollowing) {
@@ -385,6 +472,8 @@ function stopWatching() {
         map.removeLayer(userAccuracy);
         userAccuracy = null;
     }
+    lastUserLatLng = null;
+    if (nearbyCard) nearbyCard.style.display = 'none';
     isFollowing = false;
     locateBtn.classList.remove('active', 'following', 'locating');
     locateStatus.textContent = 'tap to locate';

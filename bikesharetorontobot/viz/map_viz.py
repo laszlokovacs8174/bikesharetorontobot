@@ -8,7 +8,8 @@ Generates a standalone HTML page with three toggleable views:
 
 Also includes a 📍 Find me button (bottom-right) that uses the browser's
 Geolocation API to show your current position on the map with a blue dot
-and accuracy circle. The map follows you as you move — tap again to stop.
+and accuracy circle, plus a "Nearest stations" panel with straight-line
+distances and live counts. The map follows you as you move — tap again to stop.
 
 When served via ``serve_map()``, the map auto-updates every 30 seconds by
 polling a ``/api/stations`` JSON endpoint on the same server, so station
@@ -130,6 +131,12 @@ def build_station_json(silent: bool = False) -> tuple[str, str, dict]:
             "ebike_colour": ebike_colour(ebike_ratio) if online else OFFLINE,
             "popup": popup_html,
             "tooltip": tooltip,
+            # Plain fields for the "Nearest stations" panel (client-side maths).
+            "station_id": sid,
+            "name": name,
+            "num_bikes_available": bikes,
+            "num_docks_available": docks,
+            "num_ebike": ebike,
         })
 
     json_data = json.dumps({
@@ -237,6 +244,16 @@ def _build_map_html(
         for d in data["stations"]
     ) + "]"
 
+    # ── Lightweight metadata for the "Nearest stations" panel ──
+    # [lat, lon, station_id, name, bikes, docks, e-bikes, online]
+    stations_meta = "[" + ",".join(
+        f"[{d['lat']},{d['lon']},{json.dumps(d['station_id'])},"
+        f"{json.dumps(d['name'])},{d['num_bikes_available']},"
+        f"{d['num_docks_available']},{d['num_ebike']},"
+        f"{'true' if d['online'] else 'false'}]"
+        for d in data["stations"]
+    ) + "]"
+
     # ── Build auto-update JS snippet (only when serving) ────
     auto_update_js = ""
     auto_update_html = ""
@@ -311,6 +328,13 @@ function updateMapData(data) {{
     bikeData = newBikeData;
     dockData = newDockData;
     ebikeData = newEbikeData;
+
+    // Refresh the nearest-stations panel metadata (and re-rank if visible)
+    stationsMeta = data.stations.map(function(d) {{
+        return [d.lat, d.lon, d.station_id, d.name, d.num_bikes_available,
+                d.num_docks_available, d.num_ebike, d.online];
+    }});
+    refreshNearby();
 }}
 
 function startAutoUpdate() {{
@@ -341,6 +365,7 @@ document.addEventListener('visibilitychange', function() {{
         bike_data=colours_bike,
         dock_data=colours_dock,
         ebike_data=colours_ebike,
+        stations_meta=stations_meta,
         timestamp=timestamp_str,
         total_stations=f"{summary['total_stations']:,}",
         total_bikes=f"{summary['total_bikes_available']:,}",

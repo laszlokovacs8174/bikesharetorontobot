@@ -123,18 +123,6 @@ def _parse_csv_from_zip(
     return [row for _, row in _iter_csv_from_zip(zip_path, max_rows=max_rows)]
 
 
-def _load_trips_from_zip(
-    zip_path: Path,
-    max_rows: Optional[int],
-    day_first: bool,
-) -> list[Trip]:
-    """Read every CSV member of an archive and build :class:`Trip` objects."""
-    return [
-        Trip.from_dict(row, day_first=day_first, month_range=month_range)
-        for month_range, row in _iter_csv_from_zip(zip_path, max_rows=max_rows)
-    ]
-
-
 # Years whose slash-separated timestamps are usually day-first (D/M/YYYY).
 # The City changed software providers in July 2016: the 2016 text cells and
 # most 2017 files are day-first, while 2018+ files are month-first. 2017 Q4 is
@@ -255,6 +243,65 @@ def _load_ridership_xlsx(
 # ── Public API ──────────────────────────────────────────────────
 
 
+def iter_ridership(
+    year: int,
+    download_if_missing: bool = True,
+    max_rows: Optional[int] = None,
+) -> Iterator[Trip]:
+    """
+    Lazily yield Trip objects for a given year.
+
+    Same sources and error behaviour as :func:`load_ridership`, but rows are
+    streamed instead of materialised: use this when aggregating over a full
+    year (e.g. OD pair counting), where the 2026 file holds millions of
+    trips. Errors (unknown year, unsupported layouts) surface when iteration
+    starts, not when the generator is created.
+
+    Parameters
+    ----------
+    year : int
+        The year to load (2014–2026).
+    download_if_missing : bool
+        If True, automatically download the data file if it's not local.
+    max_rows : int or None
+        If set, cap the number of yielded trips (spread across the archive
+        members exactly like :func:`load_ridership`).
+    """
+    filename = YEAR_FILES.get(year)
+    if not filename:
+        raise ValueError(f"Unknown year: {year}")
+
+    local_path = DATA_DIR / filename
+
+    # 2014–2017 timestamps are day-first; 2018+ are month-first.
+    day_first = year in _DAY_FIRST_YEARS
+
+    if not local_path.exists():
+        if download_if_missing:
+            print(f"[INFO] File not found locally; downloading {year} data ...")
+            downloaded = download_ridership_data(year)
+            if downloaded is None:
+                return
+            local_path = downloaded
+        else:
+            print(f"[WARN] {local_path} not found and download_if_missing=False")
+            return
+
+    # 2014-2015 & 2016 are .xlsx files
+    if local_path.suffix == ".xlsx":
+        for row in _load_ridership_xlsx(local_path, max_rows):
+            yield Trip.from_dict(row, day_first=day_first)
+        return
+
+    # 2017+ are ZIPs containing one or more CSVs
+    if local_path.suffix == ".zip":
+        for month_range, row in _iter_csv_from_zip(local_path, max_rows=max_rows):
+            yield Trip.from_dict(row, day_first=day_first, month_range=month_range)
+        return
+
+    print(f"[ERROR] Unsupported file format: {local_path.suffix}")
+
+
 def load_ridership(
     year: int,
     download_if_missing: bool = True,
@@ -289,37 +336,11 @@ def load_ridership(
         If the year's file uses a layout that cannot be read as trips
         (currently the 2014/2015 aggregate workbook).
     """
-    filename = YEAR_FILES.get(year)
-    if not filename:
-        raise ValueError(f"Unknown year: {year}")
-
-    local_path = DATA_DIR / filename
-
-    # 2014–2017 timestamps are day-first; 2018+ are month-first.
-    day_first = year in _DAY_FIRST_YEARS
-
-    if not local_path.exists():
-        if download_if_missing:
-            print(f"[INFO] File not found locally; downloading {year} data ...")
-            downloaded = download_ridership_data(year)
-            if downloaded is None:
-                return []
-            local_path = downloaded
-        else:
-            print(f"[WARN] {local_path} not found and download_if_missing=False")
-            return []
-
-    # 2014-2015 & 2016 are .xlsx files
-    if local_path.suffix == ".xlsx":
-        raw_rows = _load_ridership_xlsx(local_path, max_rows)
-        return [Trip.from_dict(r, day_first=day_first) for r in raw_rows]
-
-    # 2017+ are ZIPs containing one or more CSVs
-    if local_path.suffix == ".zip":
-        return _load_trips_from_zip(local_path, max_rows, day_first)
-
-    print(f"[ERROR] Unsupported file format: {local_path.suffix}")
-    return []
+    return list(
+        iter_ridership(
+            year, download_if_missing=download_if_missing, max_rows=max_rows
+        )
+    )
 
 
 class TripSummary(dict):

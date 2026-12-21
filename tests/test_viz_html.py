@@ -146,3 +146,26 @@ class TestMapHtml:
         assert "Scroll / double-click to zoom" in html
         assert "embedWarning" in html
         assert "window.self !== window.top" in html
+
+    def test_nearby_panel_helpers_are_embedded(self) -> None:
+        html = _html()
+        assert 'id="nearbyCard"' in html
+        assert 'id="nearbyList"' in html
+        assert "function haversineMetres(" in html
+        assert "function showNearestStations(" in html
+        assert "function refreshNearby(" in html
+        assert "var stationsMeta = [" in html
+        assert '"Station 0"' in html
+        assert "textContent" in html
+        assert "forwardWheelToMap(document.querySelector('.nearby-card'))" in html
+
+    def test_nearby_panel_uses_distance_from_location(self) -> None:
+        html = _html()
+        assert "showNearestStations(latlng.lat, latlng.lng);" in html
+        assert "if (nearbyCard) nearbyCard.style.display = 'none';" in html
+        assert "Straight-line distance" in html
+
+    def test_auto_update_refreshes_nearby_panel(self) -> None:
+        html = _html(auto_update=True)
+        assert "stationsMeta = data.stations.map(function(d)" in html
+        assert "refreshNearby();" in html
