@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 
 import pytest
 import requests
@@ -362,3 +363,203 @@ class TestMapCommand:
         assert calls == [
             {"host": "0.0.0.0", "port": 9999, "tunnel": False, "domain": None}
         ]
+
+
+class TestCapacityCommand:
+    """``capacity`` — demand-based dock-capacity ranking."""
+
+    @staticmethod
+    def _stations():
+        return {
+            "7000": Station(
+                station_id="7000",
+                name="Station A",
+                capacity=20,
+                lat=43.6453,
+                lon=-79.3806,
+            ),
+            "7001": Station(
+                station_id="7001",
+                name="Station B",
+                capacity=10,
+                lat=43.6675,
+                lon=-79.4036,
+            ),
+        }
+
+    @staticmethod
+    def _trips():
+        # 12 trips per weekday, Mon 5 Jan – Fri 9 Jan 2026 (60 trips total).
+        return [
+            Trip(
+                trip_id=index,
+                start_station_id=7000,
+                end_station_id=7001,
+                start_time=datetime(2026, 1, 5 + index % 5, 8),
+                end_time=datetime(2026, 1, 5 + index % 5, 8, 10),
+            )
+            for index in range(60)
+        ]
+
+    def _patch(self, monkeypatch):
+        import bikesharetorontobot.cli.capacity_cli as capacity_cli
+        from bikesharetorontobot.services.history_service import HistorySummary
+
+        monkeypatch.setattr(
+            capacity_cli, "fetch_all_stations", lambda: self._stations()
+        )
+        monkeypatch.setattr(
+            capacity_cli, "iter_ridership", lambda year, **kw: iter(self._trips())
+        )
+        monkeypatch.setattr(
+            capacity_cli, "load_history", lambda *a, **kw: HistorySummary()
+        )
+
+    def test_text_output(self, monkeypatch, capsys) -> None:
+        self._patch(monkeypatch)
+        assert cli.main(["capacity", "2026"]) == 0
+        out = capsys.readouterr().out
+        assert "2026 Capacity Need" in out
+        assert "Station B" in out
+        assert "Trips read: 60" in out
+        assert "Stations scored: 2" in out
+        # Station B: 60 arrivals / 10 docks / 5 days = 1.2 trips per dock-day
+        assert "1.20" in out
+
+    def test_window_flags(self, monkeypatch, capsys) -> None:
+        self._patch(monkeypatch)
+        assert cli.main([
+            "capacity", "2026",
+            "--from", "2026-01-05", "--to", "2026-01-06",
+        ]) == 0
+        out = capsys.readouterr().out
+        assert "2026-01-05 → 2026-01-06" in out
+        assert "in window: 24" in out
+
+    def test_geojson_output(self, monkeypatch, capsys, tmp_path) -> None:
+        self._patch(monkeypatch)
+        output = tmp_path / "capacity.geojson"
+        assert cli.main(["capacity", "2026", "--geojson", str(output)]) == 0
+        data = json.loads(output.read_text(encoding="utf-8"))
+        assert data["type"] == "FeatureCollection"
+        assert len(data["features"]) == 2
+        assert "Wrote 2 stations" in capsys.readouterr().out
+
+    def test_html_output(self, monkeypatch, tmp_path) -> None:
+        self._patch(monkeypatch)
+        output = tmp_path / "capacity.html"
+        assert cli.main([
+            "capacity", "2026", "--html", str(output), "--no-browser",
+        ]) == 0
+        html = output.read_text(encoding="utf-8")
+        assert "var allStations = [" in html
+        assert "Capacity need — 2026" in html
+
+    def test_stations_file_avoids_network(self, monkeypatch, capsys, tmp_path) -> None:
+        import bikesharetorontobot.cli.capacity_cli as capacity_cli
+        from bikesharetorontobot.services.geo_service import (
+            stations_to_geojson,
+            write_geojson,
+        )
+
+        path = tmp_path / "stations.geojson"
+        write_geojson(stations_to_geojson(self._stations()), path)
+
+        def no_network():
+            raise AssertionError("live GBFS must not be fetched with --stations")
+
+        monkeypatch.setattr(capacity_cli, "fetch_all_stations", no_network)
+        monkeypatch.setattr(
+            capacity_cli, "iter_ridership", lambda year, **kw: iter(self._trips())
+        )
+        assert cli.main(["capacity", "2026", "--stations", str(path)]) == 0
+        assert "Using stations from" in capsys.readouterr().out
+
+    def test_empty_stations_file_returns_1(self, capsys, tmp_path) -> None:
+        path = tmp_path / "empty.geojson"
+        path.write_text(
+            json.dumps({"type": "FeatureCollection", "features": []}),
+            encoding="utf-8",
+        )
+        assert cli.main(["capacity", "2026", "--stations", str(path)]) == 1
+        assert "No stations found" in capsys.readouterr().out
+
+    def test_bad_date_exits_2(self, capsys) -> None:
+        assert cli.main(["capacity", "2026", "--from", "nope"]) == 2
+        assert "ISO date" in capsys.readouterr().out
+
+    def test_from_after_to_exits_2(self, capsys) -> None:
+        assert cli.main([
+            "capacity", "2026", "--from", "2026-02-01", "--to", "2026-01-01",
+        ]) == 2
+        assert "--from must not be after --to" in capsys.readouterr().out
+
+    def test_bad_top_exits_2(self, capsys) -> None:
+        assert cli.main(["capacity", "2026", "--top", "0"]) == 2
+        assert "--top must be at least 1" in capsys.readouterr().out
+
+    def test_history_columns(self, monkeypatch, capsys, tmp_path) -> None:
+        import bikesharetorontobot.cli.capacity_cli as capacity_cli
+        from bikesharetorontobot.services.history_service import SnapshotRecorder
+
+        recorder = SnapshotRecorder(tmp_path)
+        full = {
+            "7001": Station(
+                station_id="7001",
+                name="Station B",
+                capacity=10,
+                num_bikes_available=4,
+                num_docks_available=0,
+                is_installed=True,
+                is_renting=True,
+            )
+        }
+        for _ in range(130):
+            recorder.add(full, datetime(2026, 1, 5, 9, 0))
+        recorder.flush(datetime(2026, 1, 5, 12, 0), include_current=True)
+
+        monkeypatch.setattr(
+            capacity_cli, "fetch_all_stations", lambda: self._stations()
+        )
+        monkeypatch.setattr(
+            capacity_cli, "iter_ridership", lambda year, **kw: iter(self._trips())
+        )
+        assert cli.main(["capacity", "2026", "--history", str(tmp_path)]) == 0
+        out = capsys.readouterr().out
+        assert "Recorded history: 1 day(s)" in out
+        assert "Full%" in out
+        assert "100.0" in out
+
+
+class TestStationsRecordCommand:
+    """``stations record`` — snapshot history recorder."""
+
+    def test_flags_parse(self) -> None:
+        args = cli.build_parser().parse_args(
+            ["stations", "record", "--interval", "30", "--out", "/tmp/hist"]
+        )
+        assert args.stations_command == "record"
+        assert args.interval == 30
+        assert args.out == "/tmp/hist"
+
+    def test_dispatch(self, monkeypatch) -> None:
+        import bikesharetorontobot.cli.stations_cli as stations_cli
+
+        calls = []
+        monkeypatch.setattr(
+            stations_cli,
+            "record_station_history",
+            lambda **kwargs: calls.append(kwargs),
+        )
+        assert cli.main(["stations", "record", "--interval", "30"]) == 0
+        assert calls == [{"interval_seconds": 30, "out_dir": None}]
+
+    def test_bad_interval_exits_2(self, capsys) -> None:
+        assert cli.main(["stations", "record", "--interval", "1"]) == 2
+        assert "--interval must be at least 5 seconds" in capsys.readouterr().out
+
+
+def test_help_lists_capacity_command(capsys) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["--help"])
+    assert "capacity" in capsys.readouterr().out

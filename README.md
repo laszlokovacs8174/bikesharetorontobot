@@ -50,6 +50,7 @@ bikesharetorontobot --version
 | `stations station <id>` | Show live info for a specific station |
 | `stations near --lat 43.6453 --lon -79.3806` | Nearest stations with straight-line distance |
 | `stations export -o stations.geojson` | Export live stations as GeoJSON (for QGIS etc.) |
+| `stations record --interval 60` | Record GBFS snapshots over time (feeds `capacity`) |
 | `ridership download <year>` | Download historical trip data for a year (2014–2026) |
 | `ridership summary <year>` | Summarise trips for a year (all quarters/months in the archive) |
 | `ridership summary <year> --sample 5000` | Read a capped sample spread evenly across the year's files |
@@ -61,6 +62,12 @@ bikesharetorontobot --version
 | `ridership viz --no-browser` | Generate charts without opening browser |
 | `ridership od 2026` | Rank origin → destination station pairs for a year |
 | `ridership od 2026 --geojson flows.geojson` | …and export the flows as GeoJSON LineStrings |
+| **`capacity 2026`** | **Rank stations by how much they need more docks** |
+| `capacity 2026 --top 25` | Show more rows of the ranking |
+| `capacity 2026 --from 2026-06-01 --to 2026-09-30` | Restrict the analysis to a date window |
+| `capacity 2026 --geojson capacity.geojson` | Export all scored stations as GeoJSON |
+| `capacity 2026 --html capacity.html` | Write an interactive capacity-need map |
+| `capacity 2026 --stations stations.geojson` | Use a saved stations export instead of live GBFS |
 | **`map`** | **Interactive live station map (opens in browser)** |
 | `map -o ~/Desktop/map.html` | Save map to a custom path |
 | `map --no-browser` | Generate map without opening browser |
@@ -276,6 +283,73 @@ Use `--min-trips` to drop noisy pairs and `--sample 0` to read every row.
 
 ---
 
+## 📈 Which stations need more docks?
+
+`capacity <year>` combines historical trip demand with live station capacity to
+rank stations that would benefit most from extra dock capacity.
+
+```bash
+python3 -m bikesharetorontobot capacity 2026                      # full-year ranking
+python3 -m bikesharetorontobot capacity 2026 --top 25
+python3 -m bikesharetorontobot capacity 2026 --from 2026-06-01 --to 2026-09-30
+python3 -m bikesharetorontobot capacity 2026 --sample 300000      # quick run
+python3 -m bikesharetorontobot capacity 2026 --geojson capacity.geojson
+python3 -m bikesharetorontobot capacity 2026 --html capacity.html
+python3 -m bikesharetorontobot capacity 2026 --stations stations.geojson
+```
+
+### How "need" is measured
+
+GBFS only describes *now* and the City publishes no station-status history, so
+need is inferred from trip demand (optionally sharpened by recorded snapshots):
+
+| Metric | Definition |
+|---|---|
+| **Trips / dock / day** | (starts + ends at the station) ÷ docks ÷ days observed |
+| **Daily swing** | range of a typical weekday/weekend day's cumulative net flow (arrivals − departures), in bikes — how many bikes a normal day forces in or out |
+| **Swing / docks** | daily swing ÷ capacity; **≥ 1** means a normal day cannot fit without the station hitting full or empty |
+| **Net / day** | (arrivals − departures) ÷ days: positive = *fills up*, negative = *drains*, within ±2 = *balanced* |
+| **Score (0–100)** | percentile blend of trips/dock/day and swing/docks (0.5 / 0.5), or 0.4 / 0.3 / 0.3 when recorded history covers the station |
+| **Est. +docks** | heuristic: `ceil(1.25 × daily swing) − capacity`, never negative |
+
+The output header prints the covered date window, days observed, trips read and
+excluded stations (no capacity, unknown/retired IDs, fewer than `--min-trips`
+trips). `--geojson` writes all scored stations as Points with every metric as
+properties; `--html` writes an interactive Leaflet map (marker size = docks,
+colour = score, click for details) with an "all scored stations" / "top 20
+candidates" layer switch.
+
+### Recording station history (real full/empty percentages)
+
+Run this in the background (a machine that stays on) to accumulate observed
+saturation:
+
+```bash
+python3 -m bikesharetorontobot stations record --interval 60
+```
+
+It polls GBFS on the interval and writes compact hourly aggregates to
+`data/station_history/YYYY-MM-DD.json.gz` (one small file per local day:
+`samples`, `full`, `empty`, `offline` counts plus sums of bikes / docks /
+e-bikes per station-hour). `capacity` picks the files up automatically and adds
+**Full%** / **Empty%** columns, blending observed saturation into the score
+once a station has at least 120 recorded snapshots. History cannot be
+backfilled — it only accrues from when the recorder starts.
+
+Notes:
+
+- The demand metrics are **typical-day averages** (weather and event spikes are
+  smoothed); recorded history becomes the more direct signal as it accumulates.
+- `--sample` on single-file years (2024, 2026) reads head-of-file rows, so the
+  window shrinks to the early months — the header always prints the covered
+  window.
+- `capacity` is nominal GBFS docks (live `bikes + docks` is used only when
+  `capacity` is 0). Retired/unknown trip IDs are excluded and counted.
+- `Est. +docks` is a prioritisation hint, not a forecast — rebalancing may be
+  the cheaper fix for a station that drains every morning.
+
+---
+
 ## 📋 Full Report Example
 
 ```
@@ -326,10 +400,13 @@ bikesharetorontobot/
 │   ├── conftest.py             # Shared fixtures (stations, trips)
 │   ├── test_api_gbfs.py        # GBFS client + retry session
 │   ├── test_api_ridership.py   # Downloader
+│   ├── test_capacity_service.py # Capacity-need metrics, scoring, history blend
+│   ├── test_capacity_viz.py    # Capacity GeoJSON + HTML map
 │   ├── test_cli.py             # Argument tree, dispatch, exit codes
 │   ├── test_colours.py         # Marker colour thresholds
 │   ├── test_config.py          # URLs, paths, timeouts, cache, year→file map
 │   ├── test_geo_service.py     # Distances, nearest stations, OD flows, GeoJSON
+│   ├── test_history_service.py # Snapshot recorder + saturation reader
 │   ├── test_main.py            # `python -m` entry point + console script
 │   ├── test_map_viz.py         # Map payload / colour wiring / escaping
 │   ├── test_network.py         # Live-data contract tests (`-m network`)
@@ -358,7 +435,9 @@ bikesharetorontobot/
     │   ├── station.py          # Station dataclass + GBFS merge
     │   └── trip.py             # Trip dataclass + schema normalisation
     ├── services/
+    │   ├── capacity_service.py # Capacity-need metrics, scoring, history blend
     │   ├── geo_service.py      # Distances, nearest stations, OD flows, GeoJSON
+    │   ├── history_service.py  # Snapshot recorder + saturation reader
     │   ├── station_service.py  # Station logic — fetch, merge, cache, search
     │   └── trip_service.py     # Trip logic — stream, parse, summarise
     ├── cli/
@@ -366,15 +445,18 @@ bikesharetorontobot/
     │   ├── report.py           # Full system report (default command)
     │   ├── stations_cli.py     # "stations" subcommand
     │   ├── ridership_cli.py    # "ridership" subcommand
+    │   ├── capacity_cli.py     # "capacity" subcommand
     │   └── map_cli.py          # "map" subcommand
     └── viz/
         ├── colours.py          # Marker colour helpers
         ├── tiles.py            # Basemap tile providers (OSM/CARTO/custom)
         ├── map_viz.py          # Map payload + HTML rendering
         ├── ridership_viz.py    # Ridership chart data + HTML rendering
+        ├── capacity_viz.py     # Capacity GeoJSON + HTML map rendering
         ├── templates/
         │   ├── map.html        # Map page ($placeholders)
-        │   └── ridership.html  # Charts page ($placeholders)
+        │   ├── ridership.html  # Charts page ($placeholders)
+        │   └── capacity.html   # Capacity-need map page ($placeholders)
 ```
 
 ### Architecture
@@ -470,6 +552,7 @@ All settings can be overridden via environment variables:
 | `BST_MAP_TILE_ATTRIBUTION` | *(empty)* | Attribution for the custom provider |
 | `BST_MAP_TILE_MAX_ZOOM` | `19` | Zoom ceiling for the custom provider |
 | `BST_STATION_COORDS` | *(empty)* | Station GeoJSON (from `stations export`) used to resolve station IDs in `ridership od` instead of live GBFS |
+| `BST_HISTORY_DIR` | `./data/station_history` | Recorded station history directory (written by `stations record`, read by `capacity`) |
 
 ---
 

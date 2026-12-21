@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bike Share Toronto — ${title}</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  html, body { height:100%; margin:0; padding:0; overflow:hidden; }
+  #map { width:100%; height:100%; }
+  .leaflet-control-zoom a {
+    width: 34px; height: 34px; line-height: 34px; font-size: 20px;
+  }
+  .summary-card {
+    position: fixed; top: 10px; left: 10px; z-index: 9999;
+    background: white; padding: 12px 18px; border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.2); font-family: sans-serif;
+    font-size: 13px; max-width: 300px;
+  }
+  .legend-card {
+    position: fixed; bottom: 30px; right: 14px; z-index: 9999;
+    background: white; padding: 10px 14px; border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.2); font-family: sans-serif;
+    font-size: 12px; line-height: 1.5; min-width: 170px;
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div class="summary-card">
+  <b>🚲 ${title}</b><br>
+  <span style="font-size:11px;color:#666;">${generated_at}</span>
+  <hr style="margin:6px 0;">
+  ${summary_html}
+</div>
+
+<div class="legend-card">
+  <b>Need score (0–100)</b><br>
+  <span style="color:#b30000;">●</span> ≥ 80 critical<br>
+  <span style="color:#d9534f;">●</span> 60–79 high<br>
+  <span style="color:#f0ad4e;">●</span> 40–59 medium<br>
+  <span style="color:#b8a600;">●</span> 20–39 low<br>
+  <span style="color:#5cb85c;">●</span> &lt; 20 minimal<br>
+  <hr style="margin:4px 0;">
+  <span>◯ Size = station docks</span>
+  <div style="margin-top:4px;color:#777;font-size:10px;">
+    Demand-based proxy · click a station for metrics
+  </div>
+</div>
+
+<script>
+var allStations = ${all_data};
+var topStations = ${top_data};
+
+var map = L.map('map', {
+    center: [43.6532, -79.3832],
+    zoom: 13,
+    zoomControl: true,
+    scrollWheelZoom: true,
+    wheelDebounceTime: 40,
+    wheelPxPerZoomLevel: 60,
+    zoomDelta: 1,
+    zoomSnap: 0.5,
+});
+
+var TILE = ${tile_source};
+L.tileLayer(TILE.url, {
+    attribution: TILE.attribution,
+    maxZoom: TILE.maxZoom,
+    subdomains: TILE.subdomains,
+}).addTo(map);
+
+function createMarkers(data) {
+    var group = L.featureGroup();
+    data.forEach(function(d) {
+        var marker = L.circleMarker([d[0], d[1]], {
+            radius: d[2],
+            color: d[3],
+            fillColor: d[3],
+            fillOpacity: 0.7,
+            weight: 1,
+        }).bindPopup(d[4]).bindTooltip(d[5]);
+        group.addLayer(marker);
+    });
+    return group;
+}
+
+var allLayer = createMarkers(allStations);
+var topLayer = createMarkers(topStations);
+L.control.layers({
+    "📍 All scored stations": allLayer,
+    "⭐ Top 20 candidates": topLayer,
+}, null, { collapsed: false }).addTo(map);
+allLayer.addTo(map);
+L.control.scale({ position: 'bottomleft', metric: true, imperial: true }).addTo(map);
+</script>
+</body>
+</html>

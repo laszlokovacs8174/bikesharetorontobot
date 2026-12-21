@@ -31,14 +31,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     subparsers = parser.add_subparsers(
-        dest="command", metavar="{stations,ridership,map}"
+        dest="command", metavar="{stations,ridership,capacity,map}"
     )
 
     # Imported here so ``--help`` stays fast and free of side effects.
-    from . import map_cli, ridership_cli, stations_cli
+    from . import capacity_cli, map_cli, ridership_cli, stations_cli
 
     stations_cli.add_parser(subparsers)
     ridership_cli.add_parser(subparsers)
+    capacity_cli.add_parser(subparsers)
     map_cli.add_parser(subparsers)
 
     parser.set_defaults(func=None)

@@ -16,6 +16,8 @@ Supports environment variable overrides:
       — custom tile provider settings (used when ``BST_MAP_TILES=custom``)
     - ``BST_STATION_COORDS`` — station GeoJSON (e.g. from ``stations export``)
       used to resolve station IDs in ``ridership od`` instead of live GBFS
+    - ``BST_HISTORY_DIR``    — directory for recorded station history
+      (``stations record``), read by ``capacity`` when present
 """
 
 import os
@@ -87,3 +89,12 @@ MAP_TILE_MAX_ZOOM = int(os.environ.get("BST_MAP_TILE_MAX_ZOOM", "19"))
 # current stations, so point this at a previously exported GeoJSON
 # (``stations export``) to resolve retired/re-IDed stations too.
 STATION_COORDS = os.environ.get("BST_STATION_COORDS", "").strip()
+
+# --- Station history (recorded GBFS snapshots) ---
+#
+# GBFS only describes "now" and no station-status history is published, so
+# ``stations record`` polls the feed and stores hourly aggregates here. The
+# ``capacity`` analysis picks them up automatically when present.
+STATION_HISTORY_DIR = Path(
+    os.environ.get("BST_HISTORY_DIR", DATA_DIR / "station_history")
+)

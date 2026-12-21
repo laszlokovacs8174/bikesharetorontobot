@@ -417,3 +417,50 @@ def write_geojson(collection: dict, path: Union[str, Path]) -> str:
         encoding="utf-8",
     )
     return str(target)
+
+
+def load_stations_from_geojson(path: Union[str, Path]) -> dict[str, Station]:
+    """
+    Rebuild a station map from a GeoJSON file (e.g. ``stations export``).
+
+    Point features are converted back into :class:`Station` objects so
+    analyses can run offline against a saved snapshot (including stations
+    that have since been retired). Coordinates come from the geometry;
+    features without a Point geometry or a ``station_id`` property are
+    skipped.
+    """
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    stations: dict[str, Station] = {}
+    features = data.get("features") if isinstance(data, dict) else None
+    if not isinstance(features, list):
+        return stations
+
+    for feature in features:
+        if not isinstance(feature, dict):
+            continue
+        geometry = feature.get("geometry") or {}
+        if geometry.get("type") != "Point":
+            continue
+        coords = geometry.get("coordinates") or []
+        if len(coords) < 2:
+            continue
+        properties = feature.get("properties") or {}
+        station_id = normalise_station_id(properties.get("station_id"))
+        if not station_id:
+            continue
+        row = dict(properties)
+        row["station_id"] = station_id
+        try:
+            row["lon"] = float(coords[0])
+            row["lat"] = float(coords[1])
+        except (TypeError, ValueError):
+            continue
+        # ``stations export`` stores live status as ``is_online``; map it back
+        # onto the GBFS flags so ``Station.is_online`` behaves as expected.
+        if "is_online" in properties:
+            online = bool(properties["is_online"])
+            row.setdefault("is_installed", online)
+            row.setdefault("is_renting", online)
+            row.setdefault("is_returning", online)
+        stations[station_id] = Station.from_dict(row)
+    return stations

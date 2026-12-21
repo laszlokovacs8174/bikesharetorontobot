@@ -77,3 +77,25 @@ def ebike_colour(ratio: float) -> str:
     if ratio > 0:
         return "#d9534f"
     return NONE
+
+
+# Capacity-need score bands (0–100): high need is red, low need is green.
+CAPACITY_BANDS: tuple[tuple[float, str], ...] = (
+    (80.0, "#b30000"),
+    (60.0, "#d9534f"),
+    (40.0, "#f0ad4e"),
+    (20.0, "#b8a600"),
+)
+
+
+def capacity_colour(score: float) -> str:
+    """
+    Colour for a capacity-need score (0–100).
+
+    Higher scores mean the station is more constrained by its dock count, so
+    the palette runs from green (minimal need) to dark red (critical).
+    """
+    for threshold, colour in CAPACITY_BANDS:
+        if score >= threshold:
+            return colour
+    return "#5cb85c"

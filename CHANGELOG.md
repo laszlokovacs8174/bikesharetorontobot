@@ -4,6 +4,29 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] — 2026-12-21
+
+### Added
+
+- **Capacity-need analysis.** `capacity <year>` ranks stations by how much
+  they need extra docks: dock turnover (trips per dock per day), the typical
+  weekday/weekend daily net-flow swing versus capacity, net drift direction,
+  peak-hour load and nearest-station distance, blended into a 0–100
+  percentile score with a heuristic "est. docks to add". Options: `--top`,
+  `--from`/`--to`, `--sample`, `--min-trips`, `--stations` (saved export),
+  `--geojson`, and `--html` for an interactive Leaflet map coloured by score
+  with an "all stations" / "top 20 candidates" layer switch.
+- **Station snapshot recorder.** `stations record --interval 60` polls GBFS
+  and persists compact hourly aggregates to
+  `data/station_history/YYYY-MM-DD.json.gz`; `capacity` reads them
+  automatically and adds observed Full%/Empty% columns plus a saturation term
+  in the score. New `BST_HISTORY_DIR` environment override.
+- `load_stations_from_geojson()` rebuilds `Station` objects from a
+  `stations export` file, so capacity/OD analyses can run offline and include
+  stations captured in an older snapshot.
+- New public API: `analyse_capacity()`, `load_history()`,
+  `generate_capacity_map()`; `capacity_colour()` in `viz.colours`.
+
 ## [1.2.0] — 2026-12-21
 
 ### Added

@@ -8,6 +8,7 @@ Usage
     python3 -m bikesharetorontobot stations station 7033
     python3 -m bikesharetorontobot stations near --lat 43.6453 --lon -79.3806
     python3 -m bikesharetorontobot stations export -o stations.geojson
+    python3 -m bikesharetorontobot stations record --interval 60
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from ..services.geo_service import (
     stations_to_geojson,
     write_geojson,
 )
+from ..services.history_service import record_station_history
 from ..services.station_service import (
     fetch_all_stations,
     find_station,
@@ -82,6 +84,22 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         help="Output file path (default: data/stations_TIMESTAMP.geojson)",
     )
 
+    record = commands.add_parser(
+        "record", help="Record GBFS snapshots over time (feeds `capacity`)"
+    )
+    record.add_argument(
+        "--interval",
+        type=int,
+        default=60,
+        help="Seconds between snapshots (default: 60, minimum: 5)",
+    )
+    record.add_argument(
+        "-o",
+        "--out",
+        default=None,
+        help="Output directory (default: data/station_history)",
+    )
+
     parser.set_defaults(func=run)
     return parser
 
@@ -119,6 +137,12 @@ def run(args: argparse.Namespace) -> int:
 
     if args.stations_command == "export":
         return _run_export(args)
+
+    if args.stations_command == "record":
+        if args.interval < 5:
+            raise ValueError("--interval must be at least 5 seconds")
+        record_station_history(interval_seconds=args.interval, out_dir=args.out)
+        return 0
 
     stations = fetch_all_stations()
     station_obj = get_station(stations, args.station_id)

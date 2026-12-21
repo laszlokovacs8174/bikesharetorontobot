@@ -1,0 +1,208 @@
+"""Tests for bikesharetorontobot.services.history_service."""
+
+from __future__ import annotations
+
+import gzip
+import json
+from datetime import date, datetime
+
+from bikesharetorontobot.models.station import Station
+from bikesharetorontobot.services.history_service import (
+    SnapshotRecorder,
+    load_history,
+)
+
+
+def _station(
+    station_id: str = "7000",
+    bikes: int = 5,
+    docks: int = 5,
+    online: bool = True,
+    ebikes: int = 1,
+) -> Station:
+    return Station(
+        station_id=station_id,
+        name=f"Station {station_id}",
+        num_bikes_available=bikes,
+        num_docks_available=docks,
+        num_ebike=ebikes,
+        is_installed=online,
+        is_renting=online,
+        is_returning=online,
+    )
+
+
+def _read_day(path) -> dict:
+    with gzip.open(path, "rt", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def _write_day(directory, day: str, payload: dict) -> None:
+    path = directory / f"{day}.json.gz"
+    with gzip.open(path, "wt", encoding="utf-8") as fh:
+        json.dump({day: payload}, fh)
+
+
+class TestSnapshotRecorder:
+    """Hourly bucketing and per-day persistence."""
+
+    def test_buckets_by_local_hour(self, tmp_path) -> None:
+        recorder = SnapshotRecorder(tmp_path)
+        stations = {"7000": _station(bikes=5, docks=0, ebikes=2)}
+
+        recorder.add(stations, datetime(2026, 1, 5, 14, 0))
+        recorder.add(stations, datetime(2026, 1, 5, 14, 30))
+        assert recorder.pending_hours == 1
+
+        written = recorder.flush(datetime(2026, 1, 5, 15, 0))
+        assert len(written) == 1
+        assert written[0].endswith("2026-01-05.json.gz")
+        bucket = _read_day(written[0])["2026-01-05"]["14"]["7000"]
+        # [samples, full, empty, offline, sum_bikes, sum_docks, sum_ebikes]
+        assert bucket == [2, 2, 0, 0, 10, 0, 4]
+        assert recorder.pending_hours == 0
+
+    def test_empty_and_offline_are_counted(self, tmp_path) -> None:
+        recorder = SnapshotRecorder(tmp_path)
+        stations = {
+            "7000": _station(bikes=0, docks=8),
+            "7001": _station("7001", online=False),
+        }
+        recorder.add(stations, datetime(2026, 1, 5, 9, 0))
+        path = recorder.flush(datetime(2026, 1, 5, 10, 0))[0]
+        bucket = _read_day(path)["2026-01-05"]["09"]
+
+        assert bucket["7000"][1:4] == [0, 1, 0]  # not full, empty, online
+        assert bucket["7001"][1:4] == [0, 0, 1]  # offline: no full/empty
+
+    def test_hour_rollover_creates_separate_buckets(self, tmp_path) -> None:
+        recorder = SnapshotRecorder(tmp_path)
+        recorder.add({"7000": _station()}, datetime(2026, 1, 5, 14, 59))
+        recorder.add({"7000": _station()}, datetime(2026, 1, 5, 15, 0))
+        assert recorder.pending_hours == 2
+
+        path = recorder.flush(datetime(2026, 1, 5, 16, 0))[0]
+        day_payload = _read_day(path)["2026-01-05"]
+        assert sorted(day_payload) == ["14", "15"]
+
+    def test_in_progress_hour_needs_include_current(self, tmp_path) -> None:
+        recorder = SnapshotRecorder(tmp_path)
+        recorder.add({"7000": _station()}, datetime(2026, 1, 5, 14, 10))
+        assert recorder.flush(datetime(2026, 1, 5, 14, 30)) == []
+        assert recorder.pending_hours == 1
+
+        written = recorder.flush(datetime(2026, 1, 5, 14, 30), include_current=True)
+        assert len(written) == 1
+        assert recorder.pending_hours == 0
+
+    def test_merges_with_existing_day_file(self, tmp_path) -> None:
+        recorder = SnapshotRecorder(tmp_path)
+        recorder.add({"7000": _station()}, datetime(2026, 1, 5, 14, 0))
+        recorder.flush(datetime(2026, 1, 5, 15, 0))
+        recorder.add({"7000": _station()}, datetime(2026, 1, 5, 15, 0))
+        path = recorder.flush(datetime(2026, 1, 5, 16, 0))[0]
+
+        day_payload = _read_day(path)["2026-01-05"]
+        assert sorted(day_payload) == ["14", "15"]
+
+    def test_accepts_iterable_of_stations(self, tmp_path) -> None:
+        recorder = SnapshotRecorder(tmp_path)
+        recorder.add([_station(), _station("7001")], datetime(2026, 1, 5, 9, 0))
+        path = recorder.flush(datetime(2026, 1, 5, 10, 0))[0]
+        assert set(_read_day(path)["2026-01-05"]["09"]) == {"7000", "7001"}
+
+    def test_nothing_to_flush_returns_empty_list(self, tmp_path) -> None:
+        recorder = SnapshotRecorder(tmp_path)
+        assert recorder.flush(datetime(2026, 1, 5, 10, 0)) == []
+
+
+class TestLoadHistory:
+    """Reading day files back into per-station saturation statistics."""
+
+    def test_missing_directory_is_empty(self, tmp_path) -> None:
+        summary = load_history(tmp_path / "does-not-exist")
+        assert summary.stations == {}
+        assert summary.days_with_data == 0
+        assert summary.first_date is None
+        assert summary.last_date is None
+
+    def test_round_trip_from_recorder(self, tmp_path) -> None:
+        recorder = SnapshotRecorder(tmp_path)
+        full = {"7000": _station(bikes=5, docks=0)}
+        mixed = {"7000": _station(bikes=5, docks=5)}
+        empty = {"7001": _station("7001", bikes=0, docks=8)}
+        offline = {"7001": _station("7001", bikes=0, docks=0, online=False)}
+        for _ in range(2):
+            recorder.add(full, datetime(2026, 1, 5, 14, 0))
+            recorder.add(empty, datetime(2026, 1, 5, 14, 0))
+        for _ in range(2):
+            recorder.add(mixed, datetime(2026, 1, 5, 15, 0))
+            recorder.add(offline, datetime(2026, 1, 5, 15, 0))
+        recorder.flush(datetime(2026, 1, 5, 16, 0))
+
+        summary = load_history(tmp_path)
+        assert summary.days_with_data == 1
+        assert summary.first_date == date(2026, 1, 5)
+        assert summary.last_date == date(2026, 1, 5)
+
+        station_a = summary.stations["7000"]
+        assert station_a.samples == 4
+        assert station_a.full_pct == 50.0
+        assert station_a.empty_pct == 0.0
+        assert station_a.offline_pct == 0.0
+        assert station_a.mean_docks == 2.5
+        assert station_a.saturation_pct == 50.0
+
+        station_b = summary.stations["7001"]
+        assert station_b.samples == 4
+        assert station_b.empty_pct == 50.0
+        assert station_b.offline_pct == 50.0
+        assert station_b.saturation_pct == 50.0
+
+    def test_date_range_filters_day_files(self, tmp_path) -> None:
+        day_one = {"14": {"7000": [1, 1, 0, 0, 1, 0, 0]}}
+        day_two = {"14": {"7000": [3, 0, 0, 0, 9, 6, 0]}}
+        _write_day(tmp_path, "2026-01-05", day_one)
+        _write_day(tmp_path, "2026-01-06", day_two)
+
+        summary = load_history(
+            tmp_path, start=date(2026, 1, 6), end=date(2026, 1, 6)
+        )
+        assert summary.days_with_data == 1
+        assert summary.first_date == date(2026, 1, 6)
+        assert summary.stations["7000"].samples == 3
+
+    def test_corrupt_day_file_is_skipped(self, tmp_path, capsys) -> None:
+        _write_day(tmp_path, "2026-01-05", {"14": {"7000": [2, 1, 0, 0, 4, 4, 0]}})
+        (tmp_path / "2026-01-06.json.gz").write_bytes(b"not gzip at all")
+
+        summary = load_history(tmp_path)
+        assert summary.days_with_data == 1
+        assert summary.stations["7000"].samples == 2
+        assert (
+            "[WARN] Skipping unreadable station history file"
+            in capsys.readouterr().out
+        )
+
+    def test_malformed_payloads_are_tolerated(self, tmp_path) -> None:
+        _write_day(
+            tmp_path,
+            "2026-01-05",
+            {
+                "14": {
+                    "7000": [2, 1, 0, 0, 4, 4, 0],
+                    "7001": "bad",
+                    "7002": [1, 0, 0, 0],  # too short
+                },
+                "15": "bad bucket",
+            },
+        )
+        summary = load_history(tmp_path)
+        assert set(summary.stations) == {"7000"}
+
+    def test_day_file_with_mismatched_key_is_ignored(self, tmp_path) -> None:
+        with gzip.open(tmp_path / "2026-01-05.json.gz", "wt", encoding="utf-8") as fh:
+            json.dump({"2026-01-04": {"14": {"7000": [1, 0, 0, 0, 0, 0, 0]}}}, fh)
+        summary = load_history(tmp_path)
+        assert summary.days_with_data == 0
+        assert summary.stations == {}

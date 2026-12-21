@@ -16,6 +16,7 @@ from bikesharetorontobot.services.geo_service import (
     coordinate_index,
     haversine_metres,
     load_coordinate_index,
+    load_stations_from_geojson,
     nearest_stations,
     normalise_station_id,
     od_flows,
@@ -382,3 +383,64 @@ class TestWriteGeojson:
         data = json.loads(path.read_text(encoding="utf-8"))
         assert data["type"] == "FeatureCollection"
         assert len(data["features"]) == 3
+
+
+class TestLoadStationsFromGeojson:
+    def test_round_trip_from_export(self, tmp_path: Path) -> None:
+        station = _station(
+            "7000",
+            "Union Station",
+            *UNION,
+            capacity=30,
+            num_bikes_available=12,
+            num_docks_available=17,
+            is_installed=True,
+            is_renting=True,
+        )
+        path = tmp_path / "stations.geojson"
+        write_geojson(stations_to_geojson([station]), path)
+
+        stations = load_stations_from_geojson(path)
+        assert set(stations) == {"7000"}
+        loaded = stations["7000"]
+        assert loaded.name == "Union Station"
+        assert loaded.capacity == 30
+        assert loaded.num_bikes_available == 12
+        assert loaded.num_docks_available == 17
+        assert loaded.lat == pytest.approx(UNION[0])
+        assert loaded.lon == pytest.approx(UNION[1])
+        assert loaded.is_online is True
+
+    def test_skips_non_point_and_bad_features(self, tmp_path: Path) -> None:
+        path = tmp_path / "mixed.geojson"
+        path.write_text(
+            json.dumps({
+                "type": "FeatureCollection",
+                "features": [
+                    {
+                        "type": "Feature",
+                        "geometry": {"type": "LineString", "coordinates": [[0, 0], [1, 1]]},
+                        "properties": {"station_id": "7000"},
+                    },
+                    {
+                        "type": "Feature",
+                        "geometry": {"type": "Point", "coordinates": ["x", "y"]},
+                        "properties": {"station_id": "7001"},
+                    },
+                    {
+                        "type": "Feature",
+                        "geometry": {"type": "Point", "coordinates": [-79.38, 43.64]},
+                        "properties": {},
+                    },
+                    {
+                        "type": "Feature",
+                        "geometry": {"type": "Point", "coordinates": [-79.38, 43.64]},
+                        "properties": {"station_id": "7002", "capacity": 15},
+                    },
+                ],
+            }),
+            encoding="utf-8",
+        )
+        stations = load_stations_from_geojson(path)
+        assert set(stations) == {"7002"}
+        assert stations["7002"].capacity == 15

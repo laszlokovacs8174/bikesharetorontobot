@@ -6,6 +6,7 @@ from bikesharetorontobot.viz.colours import (
     NONE,
     OFFLINE,
     bike_colour,
+    capacity_colour,
     dock_colour,
     ebike_colour,
 )
@@ -104,3 +105,27 @@ class TestConstants:
 
     def test_none_constant(self) -> None:
         assert NONE == "#b30000"
+
+
+class TestCapacityColour:
+    """Tests for the capacity-need score palette."""
+
+    def test_critical(self) -> None:
+        for score in (80.0, 95.0, 100.0):
+            assert capacity_colour(score) == "#b30000"
+
+    def test_high(self) -> None:
+        for score in (60.0, 79.9):
+            assert capacity_colour(score) == "#d9534f"
+
+    def test_medium(self) -> None:
+        for score in (40.0, 59.9):
+            assert capacity_colour(score) == "#f0ad4e"
+
+    def test_low(self) -> None:
+        for score in (20.0, 39.9):
+            assert capacity_colour(score) == "#b8a600"
+
+    def test_minimal(self) -> None:
+        for score in (0.0, 19.9):
+            assert capacity_colour(score) == "#5cb85c"
