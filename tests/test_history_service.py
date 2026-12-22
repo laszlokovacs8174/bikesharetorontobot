@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import gzip
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 from bikesharetorontobot.models.station import Station
 from bikesharetorontobot.services.history_service import (
     HistoryWriter,
     SnapshotRecorder,
     load_history,
+    local_day_start_utc,
     source_rank,
 )
 
@@ -351,3 +352,17 @@ class TestHistoryWriter:
         assert writer.accepted_hours == 1
         assert writer.flush() == []
         assert list(tmp_path.iterdir()) == []
+
+
+class TestLocalDayStartUtc:
+    """Local midnight converted to UTC, including DST offsets."""
+
+    def test_winter_is_est(self) -> None:
+        assert local_day_start_utc(date(2026, 1, 5)) == datetime(
+            2026, 1, 5, 5, 0, tzinfo=timezone.utc
+        )
+
+    def test_summer_is_edt(self) -> None:
+        assert local_day_start_utc(date(2026, 7, 1)) == datetime(
+            2026, 7, 1, 4, 0, tzinfo=timezone.utc
+        )

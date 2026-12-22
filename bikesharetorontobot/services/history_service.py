@@ -82,6 +82,13 @@ def to_local(when: datetime) -> datetime:
     return _local(when)
 
 
+def local_day_start_utc(day: date) -> datetime:
+    """UTC instant of Toronto-local midnight at the start of ``day``."""
+    return datetime(day.year, day.month, day.day, tzinfo=_TORONTO_TZ).astimezone(
+        timezone.utc
+    )
+
+
 def _iter_stations(stations: StationCollection) -> Iterable[Station]:
     """Yield Station objects from a dict keyed by ID or a plain iterable."""
     if isinstance(stations, Mapping):

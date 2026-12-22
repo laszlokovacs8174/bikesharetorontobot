@@ -347,8 +347,18 @@ into the same hourly files, so `capacity` can use years of observed full/empty
 percentages immediately:
 
 ```bash
-# Daily-refreshed parquet (2024-04-10 → now; ~12-min then ~1-min cadence)
+# Daily-refreshed parquet release (2024-04-10 → now, ~1.25 GB, ~12-min then ~1-min
+# cadence): https://github.com/ThatRandomUser23/toronto-bikeshare-data/releases/tag/data-latest
 pip install -e ".[history]"          # DuckDB — only needed for parquet
+
+# Stream it straight over HTTPS (use --since/--until so DuckDB can skip row groups)…
+python3 -m bikesharetorontobot stations import-history \
+    "parquet:https://github.com/ThatRandomUser23/toronto-bikeshare-data/releases/download/data-latest/toronto_bikeshare_snapshots.parquet" \
+    --since 2025-01-01
+
+# …or download it once and import the local file
+curl -L -o toronto_bikeshare_snapshots.parquet \
+    https://github.com/ThatRandomUser23/toronto-bikeshare-data/releases/download/data-latest/toronto_bikeshare_snapshots.parquet
 python3 -m bikesharetorontobot stations import-history \
     parquet:toronto_bikeshare_snapshots.parquet
 
@@ -363,7 +373,10 @@ python3 -m bikesharetorontobot capacity 2026   # Full% / Empty% now populated
 ```
 
 Sources are `kind:path` — `parquet:`, `snapshots:` (a directory of
-`<unix_ts>.tar.xz` files), `csv:` or `jsonl:`. Options: `--since` / `--until`
+`<unix_ts>.tar.xz` files), `csv:` or `jsonl:`. `parquet:` also accepts an
+`https://` URL (DuckDB streams the file with HTTP range requests; combine with
+`--since`/`--until` to keep it fast). `snapshots:`, `csv:` and `jsonl:` read
+local paths only. Options: `--since` / `--until`
 (Toronto-local dates, inclusive), `--out DIR`, `--force` (refresh hours owned
 by the same source), `--dry-run`. Timestamps are converted from UTC to Toronto
 local hours; naive timestamps are treated as UTC. Unix seconds or ISO-8601 are

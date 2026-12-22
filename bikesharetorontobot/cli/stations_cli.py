@@ -118,8 +118,9 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         "sources",
         nargs="+",
         metavar="SOURCE",
-        help="One or more kind:path specs, e.g. snapshots:station_status "
-        "or parquet:toronto_bikeshare_snapshots.parquet",
+        help="One or more kind:path specs, e.g. snapshots:station_status, "
+        "csv:obs.csv or parquet:https://…/snapshots.parquet (parquet also "
+        "accepts a local file path)",
     )
     import_history.add_argument(
         "-o",

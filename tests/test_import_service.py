@@ -394,8 +394,9 @@ def _parquet_rows(aware: bool = True) -> list[tuple]:
     return [
         # local 14:00 (UTC 19:00), source history: 7000 normal
         (ts(19), "7000", "history", 5, 5, 1, True, True),
-        # same hour, source live: 7000 full (outranks history)
+        # same hour, source live: 7000 full + 7002 normal (outranks history)
         (ts(19, 5), "7000", "live", 4, 0, 1, True, True),
+        (ts(19, 10), "7002", "live", 5, 5, 0, True, True),
         # local 15:00 (UTC 20:00): 7001 offline via the CityBikes mirror
         (ts(20), "7001", "live_citybikes", 0, 0, 0, False, False),
     ]
@@ -414,26 +415,41 @@ class TestParquetSource:
         out = tmp_path / "history"
         stats = import_sources([f"parquet:{parquet}"], out_dir=out)[0]
 
-        assert stats.observations == 3
+        assert stats.observations == 4
         assert stats.first_date == date(2026, 1, 5)
         day_payload = _read_day(out / "2026-01-05.json.gz")["2026-01-05"]
         assert day_payload["sources"] == {
             "14": "parquet:live",
             "15": "parquet:live_citybikes",
         }
+        # every station of the winning (hour, source) lands in the same bucket
+        assert set(day_payload["14"]) == {"7000", "7002"}
         assert day_payload["14"]["7000"] == [1, 1, 0, 0, 4, 0, 1]
+        assert day_payload["14"]["7002"] == [1, 0, 0, 0, 5, 5, 0]
         assert day_payload["15"]["7001"] == [1, 0, 0, 1, 0, 0, 0]
 
-    def test_import_with_naive_utc_timestamp(self, tmp_path: Path) -> None:
+    def test_import_with_naive_utc_timestamp_and_date_filter(
+        self, tmp_path: Path
+    ) -> None:
         pytest.importorskip("duckdb")
         parquet = tmp_path / "snapshots.parquet"
-        _write_parquet(parquet, _parquet_rows(aware=False), ts_type="TIMESTAMP")
+        rows = _parquet_rows(aware=False) + [
+            (datetime(2026, 1, 6, 19, 0), "7000", "live", 5, 5, 0, True, True),
+        ]
+        _write_parquet(parquet, rows, ts_type="TIMESTAMP")
 
         out = tmp_path / "history"
-        import_sources([f"parquet:{parquet}"], out_dir=out)
+        stats = import_sources(
+            [f"parquet:{parquet}"],
+            out_dir=out,
+            since=date(2026, 1, 6),
+            until=date(2026, 1, 6),
+        )[0]
 
-        day_payload = _read_day(out / "2026-01-05.json.gz")["2026-01-05"]
+        assert stats.first_date == date(2026, 1, 6)
+        day_payload = _read_day(out / "2026-01-06.json.gz")["2026-01-06"]
         assert day_payload["sources"]["14"] == "parquet:live"
+        assert not (out / "2026-01-05.json.gz").exists()
 
     def test_date_filter(self, tmp_path: Path) -> None:
         pytest.importorskip("duckdb")
@@ -479,6 +495,16 @@ class TestSourceSpecsAndErrors:
             parse_source_spec(f"bogus:{tmp_path}")
         with pytest.raises(ValueError, match="not found"):
             parse_source_spec(f"csv:{tmp_path / 'missing.csv'}")
+
+    def test_parquet_url_is_accepted(self) -> None:
+        url = "https://example.com/snapshots.parquet"
+        assert parse_source_spec(f"parquet:{url}") == ("parquet", url)
+
+    def test_url_only_allowed_for_parquet(self) -> None:
+        with pytest.raises(ValueError, match="Only parquet sources support"):
+            parse_source_spec("csv:https://example.com/obs.csv")
+        with pytest.raises(ValueError, match="Only parquet sources support"):
+            parse_source_spec("snapshots:https://example.com/station_status")
 
     def test_import_requires_sources(self, tmp_path: Path) -> None:
         with pytest.raises(ValueError, match="No sources"):

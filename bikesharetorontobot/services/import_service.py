@@ -14,8 +14,10 @@ Supported sources (``kind:path``):
   Standard library only.
 * ``parquet:<file>`` — station-snapshot table with ``ts, station_id, source,
   bikes, docks, ebike, installed, renting`` columns (e.g. the daily-refreshed
-  ``toronto_bikeshare_snapshots.parquet``). Requires the optional
-  ``bikesharetorontobot[history]`` extra (DuckDB).
+  ``toronto_bikeshare_snapshots.parquet``). ``parquet:https://…`` streams a
+  remote parquet file via DuckDB's httpfs (use ``--since``/``--until`` to
+  keep it quick). Requires the optional ``bikesharetorontobot[history]``
+  extra (DuckDB).
 * ``csv:<file>`` / ``jsonl:<file>`` — one observation per row with ``ts``
   (unix seconds or ISO-8601; naive values are treated as UTC), ``station_id``,
   ``bikes``, ``docks`` and optional ``ebike``, ``installed``, ``renting``.
@@ -36,7 +38,7 @@ import lzma
 import tarfile
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional, Sequence, Union
 
@@ -50,6 +52,7 @@ from .history_service import (
     SUM_DOCKS,
     SUM_EBIKES,
     HistoryWriter,
+    local_day_start_utc,
     to_local,
 )
 
@@ -104,11 +107,13 @@ class Observation:
     online: bool
 
 
-def parse_source_spec(spec: str) -> tuple[str, Path]:
+def parse_source_spec(spec: str) -> tuple[str, Union[Path, str]]:
     """
-    Split ``kind:path`` into ``(kind, Path)`` and validate both.
+    Split ``kind:path`` into ``(kind, location)`` and validate both.
 
-    Raises ValueError for unknown kinds or missing paths.
+    ``location`` is a :class:`Path` for local sources, or the ``http(s)://``
+    URL string for ``parquet:`` sources (DuckDB reads remote parquet files
+    over HTTPS). Raises ValueError for unknown kinds or missing paths.
     """
     text = (spec or "").strip()
     if ":" not in text:
@@ -123,9 +128,19 @@ def parse_source_spec(spec: str) -> tuple[str, Path]:
             f"Unknown source kind {kind!r}; expected one of "
             f"{', '.join(SOURCE_KINDS)}"
         )
-    path = Path(raw_path.strip())
+    location = raw_path.strip()
+    if location.lower().startswith(("http://", "https://")):
+        if kind != "parquet":
+            raise ValueError(
+                f"Only parquet sources support http(s):// URLs; got {spec!r}"
+            )
+        return kind, location
+    path = Path(location)
     if not path.exists():
-        raise ValueError(f"Source path not found: {path}")
+        raise ValueError(
+            f"Source path not found: {path} — download the archive first, "
+            "or pass an https:// URL for parquet sources"
+        )
     return kind, path
 
 
@@ -529,7 +544,7 @@ def _iter_snapshot_buckets(
 
 
 def _iter_parquet_buckets(
-    path: Path,
+    path: Union[str, Path],
     since: Optional[date],
     until: Optional[date],
     stats: ImportStats,
@@ -540,6 +555,8 @@ def _iter_parquet_buckets(
     Expected columns: ``ts`` (UTC), ``station_id``, ``source``, ``bikes``,
     ``docks``, ``ebike``, ``installed``, ``renting``. Rows are grouped by
     Toronto-local day/hour and source inside DuckDB, then streamed out.
+    ``path`` may be a local file or an ``https://`` URL (DuckDB's httpfs
+    reads remote parquet via HTTP range requests).
     """
     try:
         import duckdb
@@ -549,26 +566,32 @@ def _iter_parquet_buckets(
             'Install it with: pip install "bikesharetorontobot[history]"'
         ) from exc
 
+    source = str(path)
     connection = duckdb.connect()
     try:
         description = connection.execute(
-            "DESCRIBE SELECT ts FROM read_parquet(?)", [str(path)]
+            "DESCRIBE SELECT ts FROM read_parquet(?)", [source]
         ).fetchall()
         ts_type = str(description[0][1]).upper() if description else ""
-        if "WITH TIME ZONE" in ts_type:
+        has_tz = "WITH TIME ZONE" in ts_type
+        if has_tz:
             local_expr = "timezone('America/Toronto', ts)"
         else:
             # Naive timestamps in the source schema are UTC.
             local_expr = "timezone('America/Toronto', ts AT TIME ZONE 'UTC')"
 
-        filters = ""
-        params: list[object] = [str(path)]
+        # Filter on the raw ``ts`` column so DuckDB can skip parquet row groups
+        # via their min/max statistics (essential for remote/1 GB+ files).
+        inner_filters = ""
+        params: list[object] = [source]
         if since is not None:
-            filters += " AND CAST(local_ts AS DATE) >= ?"
-            params.append(since)
+            lower = local_day_start_utc(since)
+            inner_filters += " AND ts >= ?"
+            params.append(lower if has_tz else lower.replace(tzinfo=None))
         if until is not None:
-            filters += " AND CAST(local_ts AS DATE) <= ?"
-            params.append(until)
+            upper = local_day_start_utc(until + timedelta(days=1))
+            inner_filters += " AND ts < ?"
+            params.append(upper if has_tz else upper.replace(tzinfo=None))
 
         query = f"""
             SELECT CAST(local_ts AS DATE) AS local_date,
@@ -592,12 +615,15 @@ def _iter_parquet_buckets(
                        COALESCE(CAST(installed AS BOOLEAN), TRUE)
                            AND COALESCE(CAST(renting AS BOOLEAN), TRUE) AS online
                 FROM read_parquet(?)
+                WHERE 1 = 1{inner_filters}
             ) snapshots
-            WHERE local_ts IS NOT NULL{filters}
+            WHERE local_ts IS NOT NULL
             GROUP BY local_date, local_hour, source_name, station_id
             ORDER BY local_date, local_hour, source_name, station_id
         """
         cursor = connection.execute(query, params)
+        current_key: Optional[tuple[date, int, str]] = None
+        bucket: Bucket = {}
         while True:
             rows = cursor.fetchmany(20_000)
             if not rows:
@@ -626,19 +652,23 @@ def _iter_parquet_buckets(
                 source = (
                     f"parquet:{source_name}" if source_name else "parquet:history"
                 )
-                bucket = {
-                    str(station_id): [
-                        int(samples),
-                        int(full),
-                        int(empty),
-                        int(offline),
-                        int(sum_bikes),
-                        int(sum_docks),
-                        int(sum_ebikes),
-                    ]
-                }
+                key = (day, int(local_hour), source)
+                if current_key is not None and key != current_key:
+                    yield current_key[0], current_key[1], current_key[2], bucket
+                    bucket = {}
+                current_key = key
+                bucket[str(station_id)] = [
+                    int(samples),
+                    int(full),
+                    int(empty),
+                    int(offline),
+                    int(sum_bikes),
+                    int(sum_docks),
+                    int(sum_ebikes),
+                ]
                 stats.observations += int(samples)
-                yield day, int(local_hour), source, bucket
+        if current_key is not None and bucket:
+            yield current_key[0], current_key[1], current_key[2], bucket
     finally:
         connection.close()
 
@@ -648,25 +678,28 @@ def _iter_parquet_buckets(
 
 def _iter_source_buckets(
     kind: str,
-    path: Path,
+    path: Union[Path, str],
     since: Optional[date],
     until: Optional[date],
     stats: ImportStats,
 ) -> Iterator[HourBucket]:
     """Yield hour buckets for one parsed source."""
     if kind == "snapshots":
+        if isinstance(path, str):
+            raise ValueError("snapshots sources must be a local directory")
         if not path.is_dir():
             raise ValueError(
                 f"snapshots source must be a directory of *.tar.xz files: {path}"
             )
         yield from _iter_snapshot_buckets(path, since, until, stats)
-    elif kind == "csv":
-        yield from _iter_observation_buckets(
-            _iter_csv_observations(path, since, until, stats), "generic", stats
+    elif kind in ("csv", "jsonl"):
+        if isinstance(path, str):
+            raise ValueError(f"{kind} sources must be local files")
+        reader = (
+            _iter_csv_observations if kind == "csv" else _iter_jsonl_observations
         )
-    elif kind == "jsonl":
         yield from _iter_observation_buckets(
-            _iter_jsonl_observations(path, since, until, stats), "generic", stats
+            reader(path, since, until, stats), "generic", stats
         )
     else:
         yield from _iter_parquet_buckets(path, since, until, stats)

@@ -4,6 +4,32 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.4.1] — 2026-12-21
+
+### Added
+
+- `parquet:` sources accept an `https://` URL: DuckDB's httpfs streams the
+  remote parquet file with HTTP range requests, so the community release can
+  be imported without downloading it first. Combine with `--since`/`--until`
+  so the date filter prunes row groups (a two-day window takes seconds once
+  the extension/footer are cached). Other source kinds still require local
+  paths.
+
+### Changed
+
+- A missing source path now hints what to do: download the archive first, or
+  pass an `https://` URL for parquet sources.
+
+### Fixed
+
+- Parquet imports now merge every station of a (day, hour, source) into one
+  bucket; previously only the first station of each hour was stored and the
+  rest were discarded by the precedence check.
+- Parquet date filters (`--since`/`--until`) now apply to the raw `ts` column
+  as UTC bounds, so DuckDB can prune row groups via parquet statistics. A
+  one-day window from the remote release imports in ~10 s instead of scanning
+  the whole 1.25 GB file.
+
 ## [1.4.0] — 2026-12-21
 
 ### Added
