@@ -70,6 +70,7 @@ bikesharetorontobot --version
 | `ridership od 2026 --geojson flows.geojson` | …and export the flows as GeoJSON LineStrings |
 | **`capacity 2026`** | **Rank stations by how much they need more docks** |
 | `capacity 2026 --top 25` | Show more rows of the ranking |
+| `capacity 2026 --focus docks` | Rank by observed Full% (docks filling up); `bikes` for Empty% |
 | `capacity 2026 --from 2026-06-01 --to 2026-09-30` | Restrict the analysis to a date window |
 | `capacity 2026 --geojson capacity.geojson` | Export all scored stations as GeoJSON |
 | `capacity 2026 --html capacity.html` | Write an interactive capacity-need map |
@@ -297,6 +298,7 @@ rank stations that would benefit most from extra dock capacity.
 ```bash
 python3 -m bikesharetorontobot capacity 2026                      # full-year ranking
 python3 -m bikesharetorontobot capacity 2026 --top 25
+python3 -m bikesharetorontobot capacity 2026 --focus docks        # docks-filling ranking
 python3 -m bikesharetorontobot capacity 2026 --from 2026-06-01 --to 2026-09-30
 python3 -m bikesharetorontobot capacity 2026 --sample 300000      # quick run
 python3 -m bikesharetorontobot capacity 2026 --geojson capacity.geojson
@@ -316,7 +318,14 @@ need is inferred from trip demand (optionally sharpened by recorded snapshots):
 | **Swing / docks** | daily swing ÷ capacity; **≥ 1** means a normal day cannot fit without the station hitting full or empty |
 | **Net / day** | (arrivals − departures) ÷ days: positive = *fills up*, negative = *drains*, within ±2 = *balanced* |
 | **Score (0–100)** | percentile blend of trips/dock/day and swing/docks (0.5 / 0.5), or 0.4 / 0.3 / 0.3 when recorded history covers the station |
+| **Bottleneck** | from recorded snapshots: `docks` (full% ≥ 60 % of saturation), `bikes` (empty% ≥ 60 %), `both` (mixed), `none` (rarely saturated); without history, demand drift is used (`fills up` → docks, `drains` → bikes) |
 | **Est. +docks** | heuristic: `ceil(1.25 × daily swing) − capacity`, never negative |
+
+With recorded history, `--focus docks` ranks by observed **Full%** (weights
+0.3 turnover / 0.3 swing / 0.4 full%) — the direct answer to "who needs more
+docks" — while `--focus bikes` uses **Empty%** for bike-supply / rebalancing
+candidates. The default `--focus all` keeps the 0.4 / 0.3 / 0.3 blend of
+turnover, swing and max(full%, empty%).
 
 The output header prints the covered date window, days observed, trips read and
 excluded stations (no capacity, unknown/retired IDs, fewer than `--min-trips`

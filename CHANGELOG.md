@@ -4,7 +4,20 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.5.0] — 2026-12-21
+
+### Added
+
+- `capacity --focus {all,docks,bikes}`: steer the ranking toward one observed
+  failure mode. `docks` ranks by observed Full% (0.3 turnover / 0.3 swing /
+  0.4 full%) for dock-expansion candidates, `bikes` by Empty% for
+  rebalancing/supply candidates; `all` (default) keeps the previous blend.
+- **Bottleneck** column derived from recorded saturation: `docks` (full%
+  >= 60% of saturation), `bikes` (empty% >= 60%), `both`, or `none` (rarely
+  saturated); stations without history fall back to demand drift
+  (`fills up` -> docks, `drains` -> bikes). Included in the table, the
+  GeoJSON export and the map popup; the CLI prints a focus line and a
+  bottleneck legend.
 
 ### Changed
 

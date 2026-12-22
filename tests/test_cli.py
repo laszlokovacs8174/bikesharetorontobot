@@ -498,6 +498,25 @@ class TestCapacityCommand:
         assert cli.main(["capacity", "2026", "--top", "0"]) == 2
         assert "--top must be at least 1" in capsys.readouterr().out
 
+    def test_focus_flag_parse(self) -> None:
+        parser = cli.build_parser()
+        assert parser.parse_args(["capacity", "2026"]).focus == "all"
+        args = parser.parse_args(["capacity", "2026", "--focus", "docks"])
+        assert args.focus == "docks"
+
+    def test_focus_invalid_choice(self) -> None:
+        with pytest.raises(SystemExit) as exc:
+            cli.build_parser().parse_args(["capacity", "2026", "--focus", "bogus"])
+        assert exc.value.code == 2
+
+    def test_focus_output(self, monkeypatch, capsys) -> None:
+        self._patch(monkeypatch)
+        assert cli.main(["capacity", "2026", "--focus", "docks"]) == 0
+        out = capsys.readouterr().out
+        assert "Focus: docks — score emphasises observed Full%" in out
+        assert "Bottleneck" in out
+        assert "Bottleneck: docks = full% >=" in out
+
     def test_history_columns(self, monkeypatch, capsys, tmp_path) -> None:
         import bikesharetorontobot.cli.capacity_cli as capacity_cli
         from bikesharetorontobot.services.history_service import SnapshotRecorder
@@ -528,6 +547,7 @@ class TestCapacityCommand:
         out = capsys.readouterr().out
         assert "Recorded history: 1 day(s)" in out
         assert "Full%" in out
+        assert "Bottleneck" in out
         assert "100.0" in out
 
 

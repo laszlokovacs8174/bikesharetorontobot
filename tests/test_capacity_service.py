@@ -328,3 +328,101 @@ class TestScoring:
         assert by_id["7000"].score == 50.0
         assert report.history_stations == 0
         assert report.history_days == 0
+
+
+class TestFocusAndBottleneck:
+    """Bottleneck labels and focus-weighted rankings."""
+
+    @staticmethod
+    def _history(entries: dict[str, tuple[int, int]]) -> HistorySummary:
+        return HistorySummary(
+            stations={
+                sid: StationSaturation(
+                    station_id=sid, samples=600, full=full, empty=empty
+                )
+                for sid, (full, empty) in entries.items()
+            },
+            days_with_data=5,
+            first_date=WEEKDAYS[0],
+            last_date=WEEKDAYS[-1],
+        )
+
+    def test_bottleneck_labels_from_history_and_demand(self) -> None:
+        stations = {
+            "7000": _station("7000", "Docks", capacity=10),
+            "7001": _station("7001", "Bikes", capacity=10, lat=SPADINA[0], lon=SPADINA[1]),
+            "7002": _station("7002", "Both", capacity=10, lat=43.65, lon=-79.39),
+            "7003": _station("7003", "Quiet", capacity=10, lat=43.66, lon=-79.39),
+            "7099": _station("7099", "Hub", capacity=10, lat=43.67, lon=-79.39),
+        }
+        trips = [
+            _trip(int(sid), 7099, day, 8)
+            for sid in ("7000", "7001", "7002", "7003")
+            for day in WEEKDAYS
+            for _ in range(12)
+        ]
+        history = self._history({
+            "7000": (300, 30),   # 50% full, 5% empty -> docks
+            "7001": (30, 300),   # 5% full, 50% empty -> bikes
+            "7002": (150, 150),  # 25% / 25% -> both
+            "7003": (3, 3),      # 0.5% / 0.5% -> rarely saturated
+        })
+        report = analyse_capacity(trips, stations, min_trips=50, history=history)
+        by_id = {p.station_id: p for p in report.station_pressures}
+
+        assert by_id["7000"].bottleneck == "docks"
+        assert by_id["7001"].bottleneck == "bikes"
+        assert by_id["7002"].bottleneck == "both"
+        assert by_id["7003"].bottleneck == "none"
+        # No history for the hub -> demand fallback (arrivals only = fills up)
+        assert by_id["7099"].observed_samples == 0
+        assert by_id["7099"].bottleneck == "docks"
+
+    def test_demand_fallback_drains_is_bikes(self) -> None:
+        report = analyse_capacity(_commuter_trips(), _two_stations(), min_trips=1)
+        by_id = {p.station_id: p for p in report.station_pressures}
+        assert by_id["7000"].bottleneck == "bikes"  # drains
+        assert by_id["7001"].bottleneck == "docks"  # fills up
+
+    def test_focus_changes_ranking(self) -> None:
+        stations = {
+            "7000": _station("7000", "Fill-heavy", capacity=10),
+            "7001": _station(
+                "7001", "Empty-heavy", capacity=10, lat=SPADINA[0], lon=SPADINA[1]
+            ),
+        }
+        trips = []
+        for day in WEEKDAYS:
+            trips.extend(_trip(7000, 7001, day, 8) for _ in range(6))
+            trips.extend(_trip(7001, 7000, day, 8) for _ in range(6))
+        history = self._history({"7000": (300, 30), "7001": (30, 300)})
+
+        everything = analyse_capacity(trips, stations, min_trips=1, history=history)
+        assert everything.focus == "all"
+        assert {p.station_id: p.score for p in everything.station_pressures} == {
+            "7000": 50.0,
+            "7001": 50.0,
+        }
+
+        docks = analyse_capacity(
+            trips, stations, min_trips=1, history=history, focus="docks"
+        )
+        assert docks.focus == "docks"
+        assert [p.station_id for p in docks.station_pressures] == ["7000", "7001"]
+        assert {p.station_id: p.score for p in docks.station_pressures} == {
+            "7000": 70.0,
+            "7001": 30.0,
+        }
+
+        bikes = analyse_capacity(
+            trips, stations, min_trips=1, history=history, focus="bikes"
+        )
+        assert [p.station_id for p in bikes.station_pressures] == ["7001", "7000"]
+        assert {p.station_id: p.score for p in bikes.station_pressures} == {
+            "7001": 70.0,
+            "7000": 30.0,
+        }
+
+    def test_unknown_focus_raises(self) -> None:
+        with pytest.raises(ValueError, match="Unknown focus"):
+            analyse_capacity([], _two_stations(), focus="bogus")

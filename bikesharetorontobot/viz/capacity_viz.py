@@ -26,6 +26,13 @@ from .tiles import TileSource, resolve_tile_source
 
 TOP_CANDIDATES = 20
 
+_BOTTLENECK_LABELS = {
+    "docks": "docks (fills up)",
+    "bikes": "bikes (empties)",
+    "both": "both full & empty",
+    "none": "no clear bottleneck",
+}
+
 
 def _load_template(name: str) -> Template:
     """Load an HTML template from ``viz/templates``."""
@@ -74,6 +81,7 @@ def capacity_to_geojson(
                 "observed_empty_pct": pressure.observed_empty_pct,
                 "observed_offline_pct": pressure.observed_offline_pct,
                 "observed_samples": pressure.observed_samples,
+                "bottleneck": pressure.bottleneck,
                 "days": report.days,
             },
         })
@@ -92,6 +100,10 @@ def _popup_html(pressure: StationPressure) -> str:
             "📈 Daily swing",
             f"{pressure.daily_swing_bikes:.1f} bikes "
             f"({pressure.swing_ratio:.2f}× docks)",
+        ),
+        (
+            "🧩 Bottleneck",
+            _BOTTLENECK_LABELS.get(pressure.bottleneck, pressure.bottleneck),
         ),
         (
             "➡️ Net / day",

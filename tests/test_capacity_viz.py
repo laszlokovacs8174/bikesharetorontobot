@@ -41,6 +41,7 @@ def _pressure(station_id: str = "7000", name: str = "Station A", **overrides) ->
         nearest_station_m=250.0,
         score=75.0,
         est_docks_to_add=5,
+        bottleneck="docks",
     )
     base.update(overrides)
     return StationPressure(**base)
@@ -84,6 +85,7 @@ class TestCapacityToGeojson:
         assert properties["score"] == 75.0
         assert properties["swing_ratio"] == 0.6
         assert properties["est_docks_to_add"] == 5
+        assert properties["bottleneck"] == "docks"
         assert properties["days"] == 31
 
     def test_observed_fields_default_to_none(self) -> None:
@@ -169,6 +171,16 @@ class TestCapacityMap:
         popup = all_rows[0][4]
         assert "<b>bad</b>" not in popup
         assert "&lt;b&gt;bad&lt;/b&gt;" in popup
+
+    def test_popup_includes_bottleneck(self, tmp_path) -> None:
+        output = tmp_path / "capacity.html"
+        generate_capacity_map(
+            _report(station_pressures=[_pressure(bottleneck="bikes")]),
+            output_path=str(output),
+            open_in_browser=False,
+        )
+        all_rows, _ = _map_arrays(output.read_text(encoding="utf-8"))
+        assert "bikes (empties)" in all_rows[0][4]
 
     def test_popup_includes_observed_saturation(self, tmp_path) -> None:
         pressure = _pressure(

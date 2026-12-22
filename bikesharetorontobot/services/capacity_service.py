@@ -42,6 +42,22 @@ WEIGHT_TURNOVER = 0.4
 WEIGHT_SWING = 0.3
 WEIGHT_SATURATION = 0.3
 
+# Per-focus weights: (turnover, swing, observed saturation). ``all`` uses
+# max(full%, empty%); ``docks`` uses full% only (docks filling up) and
+# ``bikes`` uses empty% only (bikes running out).
+FOCUS_WEIGHTS: dict[str, tuple[float, float, float]] = {
+    "all": (WEIGHT_TURNOVER, WEIGHT_SWING, WEIGHT_SATURATION),
+    "docks": (0.3, 0.3, 0.4),
+    "bikes": (0.3, 0.3, 0.4),
+}
+FOCUS_CHOICES = tuple(FOCUS_WEIGHTS)
+
+# Saturation below this (full% + empty%) has no clear bottleneck.
+MIN_SATURATION_PCT = 2.0
+
+# Share of saturation that decides the bottleneck label (60/40 split).
+BOTTLENECK_SHARE = 0.6
+
 # Minimum recorded snapshots before observed saturation joins the score.
 MIN_HISTORY_SAMPLES = 120
 
@@ -78,6 +94,7 @@ class StationPressure:
     observed_empty_pct: Optional[float] = None
     observed_offline_pct: Optional[float] = None
     observed_samples: int = 0
+    bottleneck: str = "none"
 
     @property
     def trips(self) -> int:
@@ -104,6 +121,7 @@ class CapacityReport:
     history_stations: int = 0
     history_first_date: Optional[date] = None
     history_last_date: Optional[date] = None
+    focus: str = "all"
 
 
 def _iter_stations(stations: StationCollection) -> Iterable[Station]:
@@ -147,6 +165,31 @@ def _direction(net_daily: float) -> str:
     return "balanced"
 
 
+def _bottleneck_from_observation(full_pct: float, empty_pct: float) -> str:
+    """
+    Classify observed saturation: ``docks`` (full-heavy), ``bikes``
+    (empty-heavy), ``both`` (mixed) or ``none`` (rarely saturated).
+    """
+    total = full_pct + empty_pct
+    if total < MIN_SATURATION_PCT:
+        return "none"
+    share = full_pct / total
+    if share >= BOTTLENECK_SHARE:
+        return "docks"
+    if share <= 1.0 - BOTTLENECK_SHARE:
+        return "bikes"
+    return "both"
+
+
+def _bottleneck_from_demand(direction: str) -> str:
+    """Fallback bottleneck from demand drift when no history covers a station."""
+    if direction == "fills up":
+        return "docks"
+    if direction == "drains":
+        return "bikes"
+    return "none"
+
+
 def _percentile_ranks(values: list[float]) -> list[float]:
     """Percentile rank (0–1) of each value, ties sharing the average rank."""
     n = len(values)
@@ -181,6 +224,7 @@ def analyse_capacity(
     end: Optional[date] = None,
     min_trips: int = 50,
     history: Optional[HistorySummary] = None,
+    focus: str = "all",
 ) -> CapacityReport:
     """
     Rank stations by how much they need additional dock capacity.
@@ -199,13 +243,23 @@ def analyse_capacity(
         Recorded snapshots (see ``history_service``). When a station has at
         least ``MIN_HISTORY_SAMPLES``, observed full/empty percentages are
         reported and folded into the score.
+    focus : str
+        ``all`` (default) blends turnover, swing and max(full%, empty%);
+        ``docks`` ranks by observed full% (docks filling up); ``bikes`` ranks
+        by observed empty% (bikes running out). See ``FOCUS_WEIGHTS``.
 
     Returns
     -------
     CapacityReport
         Stations sorted by score (busier first on ties) plus coverage and
-        exclusion statistics.
+        exclusion statistics. Each station carries a ``bottleneck`` label
+        (``docks`` / ``bikes`` / ``both`` / ``none``).
     """
+    if focus not in FOCUS_WEIGHTS:
+        raise ValueError(
+            f"Unknown focus {focus!r}; expected one of {', '.join(FOCUS_CHOICES)}"
+        )
+
     stations_by_id: dict[str, Station] = {}
     for station in _iter_stations(stations):
         station_key = normalise_station_id(station.station_id)
@@ -348,6 +402,8 @@ def analyse_capacity(
             if best is not None:
                 pressure.nearest_station_m = round(best, 1)
 
+    report.focus = focus
+
     if pressures:
         turnover_ranks = _percentile_ranks(
             [pressure.trips_per_dock_day for pressure in pressures]
@@ -366,7 +422,18 @@ def analyse_capacity(
                 pressure.observed_empty_pct = saturation.empty_pct
                 pressure.observed_offline_pct = saturation.offline_pct
                 pressure.observed_samples = saturation.samples
-                saturation_values[index] = saturation.saturation_pct / 100.0
+                pressure.bottleneck = _bottleneck_from_observation(
+                    saturation.full_pct, saturation.empty_pct
+                )
+                if focus == "docks":
+                    saturation_values[index] = saturation.full_pct / 100.0
+                elif focus == "bikes":
+                    saturation_values[index] = saturation.empty_pct / 100.0
+                else:
+                    saturation_values[index] = saturation.saturation_pct / 100.0
+        for pressure in pressures:
+            if not pressure.observed_samples:
+                pressure.bottleneck = _bottleneck_from_demand(pressure.direction)
         if saturation_values and history is not None:
             report.history_days = history.days_with_data
             report.history_first_date = history.first_date
@@ -379,18 +446,19 @@ def analyse_capacity(
             ranks = _percentile_ranks([saturation_values[i] for i in indices])
             saturation_ranks = dict(zip(indices, ranks))
 
-        demand_weight = WEIGHT_TURNOVER + WEIGHT_SWING
+        weight_turnover, weight_swing, weight_saturation = FOCUS_WEIGHTS[focus]
+        demand_weight = weight_turnover + weight_swing
         for index, pressure in enumerate(pressures):
             if index in saturation_ranks:
                 score = (
-                    WEIGHT_TURNOVER * turnover_ranks[index]
-                    + WEIGHT_SWING * swing_ranks[index]
-                    + WEIGHT_SATURATION * saturation_ranks[index]
+                    weight_turnover * turnover_ranks[index]
+                    + weight_swing * swing_ranks[index]
+                    + weight_saturation * saturation_ranks[index]
                 )
             else:
                 score = (
-                    WEIGHT_TURNOVER * turnover_ranks[index]
-                    + WEIGHT_SWING * swing_ranks[index]
+                    weight_turnover * turnover_ranks[index]
+                    + weight_swing * swing_ranks[index]
                 ) / demand_weight
             pressure.score = round(100 * score, 1)
             pressure.est_docks_to_add = max(

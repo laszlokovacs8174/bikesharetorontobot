@@ -20,7 +20,11 @@ from pathlib import Path
 from typing import Optional
 
 from .._config import DATA_DIR, STATION_HISTORY_DIR
-from ..services.capacity_service import CapacityReport, analyse_capacity
+from ..services.capacity_service import (
+    BOTTLENECK_SHARE,
+    CapacityReport,
+    analyse_capacity,
+)
 from ..services.geo_service import load_stations_from_geojson, write_geojson
 from ..services.history_service import load_history
 from ..services.station_service import fetch_all_stations
@@ -69,6 +73,14 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         type=int,
         default=50,
         help="Exclude stations with fewer starts+ends in the window (default: 50)",
+    )
+    parser.add_argument(
+        "--focus",
+        choices=["all", "docks", "bikes"],
+        default="all",
+        help="Emphasise one observed failure mode: 'docks' ranks by Full%% "
+        "(docks filling up), 'bikes' by Empty%% (bikes running out); "
+        "default: all",
     )
     parser.add_argument(
         "--stations",
@@ -165,6 +177,7 @@ def run(args: argparse.Namespace) -> int:
         end=end,
         min_trips=args.min_trips,
         history=history,
+        focus=args.focus,
     )
     print(_format_report(report, args.year, top=args.top))
 
@@ -187,9 +200,12 @@ def run(args: argparse.Namespace) -> int:
             DATA_DIR.mkdir(parents=True, exist_ok=True)
             ts = datetime.now().strftime("%Y%m%d_%H%M%S")
             path = str(DATA_DIR / f"capacity_{args.year}_{ts}.html")
+        title = f"Capacity need — {args.year}"
+        if args.focus != "all":
+            title += f" (focus: {args.focus})"
         generate_capacity_map(
             report,
-            title=f"Capacity need — {args.year}",
+            title=title,
             output_path=path,
             open_in_browser=not args.no_browser,
         )
@@ -225,6 +241,13 @@ def _format_report(report: CapacityReport, year: int, top: int) -> str:
             f"  Recorded history: {report.history_days} day(s), "
             f"{report.history_stations} station(s) — observed saturation included"
         )
+    if report.focus != "all":
+        emphasis = (
+            "observed Full% (docks filling up)"
+            if report.focus == "docks"
+            else "observed Empty% (bikes running out)"
+        )
+        lines.append(f"  Focus: {report.focus} — score emphasises {emphasis}")
     lines.append("")
 
     if not report.station_pressures:
@@ -238,7 +261,7 @@ def _format_report(report: CapacityReport, year: int, top: int) -> str:
     header = (
         f"  {'#':>3}  {'Station':<38} {'ID':>5} {'Docks':>5} "
         f"{'Trips/dock/day':>14} {'Swing':>6} {'Swing/docks':>11} "
-        f"{'Net/day':>9} {'Est.+':>5} {'Score':>5}"
+        f"{'Net/day':>9} {'Est.+':>5} {'Score':>5} {'Bottleneck':>10}"
     )
     if has_history:
         header += f" {'Full%':>6} {'Empty%':>6}"
@@ -253,7 +276,8 @@ def _format_report(report: CapacityReport, year: int, top: int) -> str:
             f"{pressure.daily_swing_bikes:>6.1f} "
             f"{pressure.swing_ratio:>11.2f} "
             f"{pressure.net_daily:>+9.1f} "
-            f"{pressure.est_docks_to_add:>5d} {pressure.score:>5.1f}"
+            f"{pressure.est_docks_to_add:>5d} {pressure.score:>5.1f} "
+            f"{pressure.bottleneck:>10}"
         )
         if has_history:
             full = (
@@ -277,6 +301,11 @@ def _format_report(report: CapacityReport, year: int, top: int) -> str:
     lines.append(
         "  means a normal day cannot fit without hitting full or empty. "
         "Est.+ is a heuristic (1.25x swing)."
+    )
+    share_pct = int(round(BOTTLENECK_SHARE * 100))
+    lines.append(
+        f"  Bottleneck: docks = full% >= {share_pct}% of observed saturation; "
+        f"bikes = empty% >= {share_pct}%; both = mixed; none = rarely saturated"
     )
     lines.append("")
     return "\n".join(lines)
