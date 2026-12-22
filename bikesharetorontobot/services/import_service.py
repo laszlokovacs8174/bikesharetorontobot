@@ -562,8 +562,10 @@ def _iter_parquet_buckets(
         import duckdb
     except ImportError as exc:  # pragma: no cover - depends on environment
         raise RuntimeError(
-            "Parquet import needs the optional DuckDB dependency. "
-            'Install it with: pip install "bikesharetorontobot[history]"'
+            "Parquet import needs the optional DuckDB dependency. Install it "
+            "into the Python you are running (activate your virtualenv "
+            'first): pip install "bikesharetorontobot[history]" '
+            '(or: pip install "duckdb>=1.4,<2")'
         ) from exc
 
     source = str(path)

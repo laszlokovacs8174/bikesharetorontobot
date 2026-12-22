@@ -4,6 +4,16 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- README quick start now creates/activates a virtual environment before any
+  `pip install` (Homebrew/system Python rejects installs with
+  `externally-managed-environment`, PEP 668), with a troubleshooting row for
+  that error; the DuckDB hint likewise says to install into the interpreter
+  you are running.
+
 ## [1.4.1] — 2026-12-21
 
 ### Added

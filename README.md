@@ -11,6 +11,9 @@ Uses live station data from the [GBFS feed](https://open.toronto.ca/dataset/bike
 Requires **Python 3.9+**.
 
 ```bash
+# Use a virtual environment (required on Homebrew/system Python — PEP 668)
+python3 -m venv .venv && source .venv/bin/activate
+
 # Install the package and its runtime dependencies
 pip install -e .
 
@@ -24,7 +27,7 @@ bikesharetorontobot
 python3 -m bikesharetorontobot map
 ```
 
-Optional extras:
+Optional extras (install into the same virtualenv you run the tool from):
 
 ```bash
 pip install -e ".[tunnel]"   # public ngrok URL for "map serve --tunnel"
@@ -606,6 +609,7 @@ The XLSX tests are skipped automatically when `openpyxl` is not installed.
 | `[ERROR] Could not reach the data source` | The GBFS feed or Open Data portal is unreachable/rate-limited. Requests retry 3× with backoff; try again shortly. |
 | `UnsupportedDatasetError` for 2014/2015 | Those years are published as an aggregate origin–destination matrix, not trip records, and cannot be expanded into trips. |
 | `map serve --tunnel` warns that pyngrok is missing | `pip install -e ".[tunnel]"` (and set an ngrok auth token). |
+| `error: externally-managed-environment` when running `pip install` | Homebrew/system Python blocks pip (PEP 668). Activate the project virtualenv first (`source .venv/bin/activate`, or create one with `python3 -m venv .venv`), then rerun the install. |
 | Map shows every station as grey | The station has no live status entry (installed/renting = 0). Offline stations are excluded from the empty/full counts. |
 | Charts show low "Total Trips" values | You are looking at a sample. Use `ridership viz --sample 0` for full-year totals (slow, memory-heavy). |
 | Map shows “API KEY REQUIRED” tiles | An old generated map (before 1.1.1) or `BST_MAP_TILES=carto` without a key. Regenerate the map; set `BST_CARTO_API_KEY`, or unset `BST_MAP_TILES` to use OpenStreetMap. |
