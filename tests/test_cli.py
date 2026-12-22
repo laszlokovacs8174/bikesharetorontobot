@@ -336,7 +336,24 @@ class TestMapCommand:
         )
 
         assert cli.main(["map", "--no-browser", "-o", "/tmp/map.html"]) == 0
-        assert calls == [{"output_path": "/tmp/map.html", "open_in_browser": False}]
+        assert calls == [
+            {"output_path": "/tmp/map.html", "open_in_browser": False, "live": False}
+        ]
+
+    def test_live_flag_parses_and_dispatches(self, monkeypatch) -> None:
+        import bikesharetorontobot.viz.map_viz as map_viz
+
+        calls = []
+        monkeypatch.setattr(
+            map_viz,
+            "generate_station_map",
+            lambda **kwargs: calls.append(kwargs) or "/tmp/map.html",
+        )
+
+        assert cli.main(["map", "--live", "--no-browser", "-o", "/tmp/map.html"]) == 0
+        assert calls == [
+            {"output_path": "/tmp/map.html", "open_in_browser": False, "live": True}
+        ]
 
     def test_serve_flags_parse(self) -> None:
         args = cli.build_parser().parse_args(

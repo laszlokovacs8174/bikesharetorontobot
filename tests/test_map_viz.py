@@ -156,3 +156,25 @@ class TestDockColourWiring:
             )
         )
         assert marker["dock_colour"] == "#f0ad4e"
+
+
+class TestGenerateStationMap:
+    """``generate_station_map`` writes the page and forwards the live flag."""
+
+    def test_live_flag_forwards_to_builder(self, monkeypatch, tmp_path) -> None:
+        import bikesharetorontobot.viz.map_viz as map_viz
+
+        captured = {}
+
+        def fake_build(**kwargs):
+            captured.update(kwargs)
+            return "<html>map</html>"
+
+        monkeypatch.setattr(map_viz, "_build_map_html", fake_build)
+        out = tmp_path / "map.html"
+        result = map_viz.generate_station_map(
+            output_path=str(out), open_in_browser=False, live=True
+        )
+        assert captured == {"auto_update": False, "gbfs_live": True}
+        assert result == str(out)
+        assert out.read_text(encoding="utf-8") == "<html>map</html>"

@@ -6,6 +6,7 @@ Usage
     python3 -m bikesharetorontobot map                    # generate & open
     python3 -m bikesharetorontobot map --no-browser
     python3 -m bikesharetorontobot map -o ~/Desktop/map.html
+    python3 -m bikesharetorontobot map --live -o map.html # browser-side GBFS polling
     python3 -m bikesharetorontobot map serve              # live HTTP server
     python3 -m bikesharetorontobot map serve --port 9090
     python3 -m bikesharetorontobot map serve --host 0.0.0.0 --port 8080
@@ -40,6 +41,12 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         "map",
         help="Interactive live station map",
         parents=[_output_options()],
+    )
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="Poll the public GBFS feed directly from the browser every 30s — "
+        "works on static hosting (e.g. GitHub Pages) without a server",
     )
     commands = parser.add_subparsers(dest="map_command")
 
@@ -95,5 +102,6 @@ def run(args: argparse.Namespace) -> int:
     generate_station_map(
         output_path=args.output,
         open_in_browser=not args.no_browser,
+        live=args.live,
     )
     return 0

@@ -78,6 +78,7 @@ bikesharetorontobot --version
 | **`map`** | **Interactive live station map (opens in browser)** |
 | `map -o ~/Desktop/map.html` | Save map to a custom path |
 | `map --no-browser` | Generate map without opening browser |
+| **`map --live`** | **Poll the public GBFS feed directly from the browser (static hosting, e.g. GitHub Pages)** |
 | **`map serve`** | **Serve the map via HTTP (accessible from your phone)** |
 | `map serve --port 9090` | Serve on a custom port |
 | `map serve --host 127.0.0.1` | Serve on localhost only |
@@ -173,18 +174,21 @@ command in `caffeinate -s` to stop the machine from sleeping while it serves.
 
 ### Live map on GitHub Pages
 
-A fresh snapshot of the map is published to GitHub Pages:
+A live map is published to GitHub Pages:
 
 **<https://laszlokovacs8174.github.io/bikesharetorontobot/>**
 
-The `.github/workflows/pages.yml` workflow rebuilds the map and redeploys the
-site every 10 minutes (and on every push to `main`). GitHub Actions cron can
-run a few minutes late under load and GitHub Pages caches pages for ~10
-minutes, so the snapshot is typically 10–20 minutes old at worst; the
-timestamp in the top-left summary card shows when the data was fetched.
-Refresh the page to load the newest snapshot. The static site has no
-`/api/stations` endpoint, so the 30-second live polling described above only
-works with `map serve`.
+The page is built with `map --live`, so it polls the public GBFS feeds
+(`station_information` + `station_status`) **directly from the browser every
+30 seconds** — no server needed, and the data is as fresh as `map serve` even
+though GitHub Pages only serves static files (the GBFS API allows
+cross-origin requests). The timestamp in the top-left summary card shows
+when the data was last fetched.
+
+The `.github/workflows/pages.yml` workflow builds and deploys the page on
+every push to `main` and on an hourly schedule; the schedule only refreshes
+the snapshot embedded in the page (first paint / no-JS fallback), because
+GitHub Actions cron can run late and must not gate the live data.
 
 ---
 
@@ -498,7 +502,7 @@ bikesharetorontobot/
 ├── requirements.txt            # Runtime dependencies only
 ├── data/                       # Downloaded ridership data & map exports
 ├── .github/workflows/ci.yml    # Lint, type-check, tests (3.9–3.13)
-├── .github/workflows/pages.yml # Rebuild + deploy the live map to GitHub Pages (10 min cron)
+├── .github/workflows/pages.yml # Rebuild + deploy the live map to GitHub Pages (hourly fallback)
 ├── tests/                      # pytest suite (offline by default)
 │   ├── conftest.py             # Shared fixtures (stations, trips)
 │   ├── test_api_gbfs.py        # GBFS client + retry session

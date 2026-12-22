@@ -41,7 +41,11 @@ def _summary() -> dict:
     }
 
 
-def _html(auto_update: bool = False, tile_source: TileSource | None = None) -> str:
+def _html(
+    auto_update: bool = False,
+    tile_source: TileSource | None = None,
+    gbfs_live: bool = False,
+) -> str:
     stations = {s.station_id: s for s in (_station(i) for i in range(3))}
     with patch(
         "bikesharetorontobot.viz.map_viz.fetch_all_stations",
@@ -54,6 +58,7 @@ def _html(auto_update: bool = False, tile_source: TileSource | None = None) -> s
             auto_update=auto_update,
             api_endpoint="/api/stations",
             tile_source=tile_source,
+            gbfs_live=gbfs_live,
         )
 
 
@@ -78,12 +83,41 @@ class TestMapHtml:
     def test_no_auto_update_by_default(self) -> None:
         html = _html(auto_update=False)
         assert "refreshFromServer" not in html
+        assert "refreshFromGbfs" not in html
 
     def test_auto_update_script_when_serving(self) -> None:
         html = _html(auto_update=True)
         assert "refreshFromServer" in html
         assert "POLL_INTERVAL_MS = 30000" in html
         assert "updates every 30s" in html
+        assert "setInterval(refreshFromServer, POLL_INTERVAL_MS)" in html
+        # Server mode must not pull the public GBFS feeds from the browser.
+        assert "refreshFromGbfs" not in html
+        assert "tor.publicbikesystem.net" not in html
+
+    def test_gbfs_live_script_for_static_hosting(self) -> None:
+        html = _html(auto_update=False, gbfs_live=True)
+        assert "refreshFromGbfs" in html
+        assert "setInterval(refreshFromGbfs, POLL_INTERVAL_MS)" in html
+        assert "POLL_INTERVAL_MS = 30000" in html
+        assert "updates every 30s" in html
+        # Polls the public GBFS feeds directly from the browser.
+        assert "tor.publicbikesystem.net/ube/gbfs/v1/en/station_information" in html
+        assert "tor.publicbikesystem.net/ube/gbfs/v1/en/station_status" in html
+        assert "buildPayloadFromGbfs" in html
+        assert "updateMapData" in html
+        # Server feed must not be referenced in static mode.
+        assert "refreshFromServer" not in html
+        assert "/api/stations" not in html
+
+    def test_gbfs_live_mirrors_colour_thresholds(self) -> None:
+        html = _html(gbfs_live=True)
+        for colour in ("#5cb85c", "#f0ad4e", "#d9534f", "#b30000", "#999999"):
+            assert colour in html
+        assert "ratio >= 0.60" in html
+        assert "ratio >= 0.20" in html
+        assert "ratio >= 0.05" in html
+        assert "function escapeHtml(" in html
 
     def test_leaflet_markup_present(self) -> None:
         html = _html()

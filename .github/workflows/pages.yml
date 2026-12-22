@@ -4,10 +4,11 @@ on:
   push:
     branches: [main]
   schedule:
-    # Regenerate the snapshot every 10 minutes. GitHub Actions' minimum cron
-    # interval is 5 minutes (delayed under load), and Pages serves pages with
-    # a ~10-minute CDN cache, so 10 minutes is the practical freshness floor.
-    - cron: "*/10 * * * *"
+    # Refresh the embedded fallback snapshot once an hour. The published page
+    # itself polls the public GBFS feed directly from the browser every 30s
+    # (``map --live``), so it stays live independently of this schedule —
+    # GitHub Actions cron can run hours late and must not gate freshness.
+    - cron: "0 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -34,10 +35,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e .
 
-      - name: Build live map snapshot
+      - name: Build live map page
         run: |
           mkdir -p _site
-          python -m bikesharetorontobot map --no-browser -o _site/index.html
+          python -m bikesharetorontobot map --live --no-browser -o _site/index.html
 
       - uses: actions/upload-pages-artifact@v3
         with:

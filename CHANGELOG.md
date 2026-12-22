@@ -8,9 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **Live map on GitHub Pages**: `.github/workflows/pages.yml` rebuilds the
-  station map and deploys it to GitHub Pages every 10 minutes (and on every
-  push to `main`), so the live map is reachable at
+- `map --live`: generate a map page that polls the public GBFS feeds
+  (`station_information` + `station_status`) directly from the browser every
+  30 seconds. The GBFS API sends `Access-Control-Allow-Origin: *`, so a
+  static page stays live without a server; the embedded snapshot remains as
+  the first paint / fallback.
+- **Live map on GitHub Pages**: `.github/workflows/pages.yml` builds the page
+  with `map --live` and deploys it to GitHub Pages on every push to `main`
+  and on an hourly schedule (the schedule only refreshes the embedded
+  fallback snapshot), so the live map is reachable at
   <https://laszlokovacs8174.github.io/bikesharetorontobot/> without running
   `map serve` locally.
 
