@@ -2,6 +2,11 @@
 data/
 *.zip
 *.xlsx
+*.parquet
+
+# Local configuration (e.g. BST_CARTO_API_KEY in a .env) — never commit
+.env
+.env.*
 
 # Generated map/chart pages (the default output directory is data/)
 # NOTE: do not ignore *.html globally — viz/templates/*.html are source files.
@@ -15,6 +20,10 @@ data/*.html
 /flows*.geojson
 /od_flows*.geojson
 /stations*.geojson
+
+# Virtual environments
+.venv/
+venv/
 
 # Python
 __pycache__/
@@ -32,6 +41,9 @@ build/
 htmlcov/
 .ruff_cache/
 .mypy_cache/
+
+# Logs
+*.log
 
 # IDE
 .vscode/

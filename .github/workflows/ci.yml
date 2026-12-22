@@ -8,6 +8,10 @@ on:
     # Weekly live-data contract tests (GBFS schema, year-file availability).
     - cron: "0 6 * * 1"
 
+# Least privilege: the workflow only reads the repository.
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ${{ matrix.os }}

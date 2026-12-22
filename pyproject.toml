@@ -32,6 +32,12 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Visualization",
 ]
 
+[project.urls]
+Homepage = "https://github.com/laszlokovacs8174/bikesharetorontobot"
+Repository = "https://github.com/laszlokovacs8174/bikesharetorontobot"
+Issues = "https://github.com/laszlokovacs8174/bikesharetorontobot/issues"
+Changelog = "https://github.com/laszlokovacs8174/bikesharetorontobot/blob/main/CHANGELOG.md"
+
 [project.optional-dependencies]
 dev = [
     "pytest>=7.0",
