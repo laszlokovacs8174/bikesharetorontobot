@@ -7,6 +7,15 @@ data/
 # NOTE: do not ignore *.html globally — viz/templates/*.html are source files.
 data/*.html
 
+# Generated exports when following the README examples from the repo root
+# (e.g. `capacity 2026 --html capacity.html --geojson capacity.geojson`).
+# Root-anchored so source templates under viz/templates/ are never matched.
+/capacity*.html
+/capacity*.geojson
+/flows*.geojson
+/od_flows*.geojson
+/stations*.geojson
+
 # Python
 __pycache__/
 *.py[cod]
