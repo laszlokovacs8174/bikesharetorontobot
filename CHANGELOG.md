@@ -4,6 +4,16 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Live map on GitHub Pages**: `.github/workflows/pages.yml` rebuilds the
+  station map and deploys it to GitHub Pages every 10 minutes (and on every
+  push to `main`), so the live map is reachable at
+  <https://laszlokovacs8174.github.io/bikesharetorontobot/> without running
+  `map serve` locally.
+
 ## [1.5.0] — 2026-12-21
 
 ### Added

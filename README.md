@@ -171,6 +171,21 @@ process is running. Free ngrok URLs are random on every launch unless you pass
 `--domain` with a static domain from your ngrok dashboard. On macOS, wrap the
 command in `caffeinate -s` to stop the machine from sleeping while it serves.
 
+### Live map on GitHub Pages
+
+A fresh snapshot of the map is published to GitHub Pages:
+
+**<https://laszlokovacs8174.github.io/bikesharetorontobot/>**
+
+The `.github/workflows/pages.yml` workflow rebuilds the map and redeploys the
+site every 10 minutes (and on every push to `main`). GitHub Actions cron can
+run a few minutes late under load and GitHub Pages caches pages for ~10
+minutes, so the snapshot is typically 10–20 minutes old at worst; the
+timestamp in the top-left summary card shows when the data was fetched.
+Refresh the page to load the newest snapshot. The static site has no
+`/api/stations` endpoint, so the 30-second live polling described above only
+works with `map serve`.
+
 ---
 
 ## 📊 Ridership Visualisation
@@ -483,6 +498,7 @@ bikesharetorontobot/
 ├── requirements.txt            # Runtime dependencies only
 ├── data/                       # Downloaded ridership data & map exports
 ├── .github/workflows/ci.yml    # Lint, type-check, tests (3.9–3.13)
+├── .github/workflows/pages.yml # Rebuild + deploy the live map to GitHub Pages (10 min cron)
 ├── tests/                      # pytest suite (offline by default)
 │   ├── conftest.py             # Shared fixtures (stations, trips)
 │   ├── test_api_gbfs.py        # GBFS client + retry session

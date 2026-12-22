@@ -21,6 +21,9 @@ data/*.html
 /od_flows*.geojson
 /stations*.geojson
 
+# GitHub Pages build output (deployed by .github/workflows/pages.yml)
+_site/
+
 # Virtual environments
 .venv/
 venv/
