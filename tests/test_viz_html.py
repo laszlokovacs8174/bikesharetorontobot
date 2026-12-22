@@ -119,6 +119,13 @@ class TestMapHtml:
         assert "ratio >= 0.05" in html
         assert "function escapeHtml(" in html
 
+    def test_live_modes_refresh_immediately_on_load(self) -> None:
+        """The embedded snapshot is replaced right away, not 30s later."""
+        live = _html(gbfs_live=True)
+        serve = _html(auto_update=True)
+        assert "    refreshFromGbfs();\n    pollTimer = setInterval(refreshFromGbfs" in live
+        assert "    refreshFromServer();\n    pollTimer = setInterval(refreshFromServer" in serve
+
     def test_leaflet_markup_present(self) -> None:
         html = _html()
         assert "leaflet@1.9.4" in html

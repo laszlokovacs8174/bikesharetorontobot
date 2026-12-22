@@ -505,6 +505,9 @@ function updateMapData(data) {
 
 function startAutoUpdate() {
     if (pollTimer) clearInterval(pollTimer);
+    // Refresh right away so the embedded snapshot is replaced as soon as the
+    // page loads (or the tab becomes visible again), not 30s later.
+    __FETCH_FN__();
     pollTimer = setInterval(__FETCH_FN__, POLL_INTERVAL_MS);
 }
 
