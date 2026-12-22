@@ -28,6 +28,7 @@ Optional extras:
 
 ```bash
 pip install -e ".[tunnel]"   # public ngrok URL for "map serve --tunnel"
+pip install -e ".[history]"  # DuckDB parquet import for "stations import-history"
 pip install -e ".[dev]"      # pytest, ruff, mypy
 ```
 
@@ -51,6 +52,8 @@ bikesharetorontobot --version
 | `stations near --lat 43.6453 --lon -79.3806` | Nearest stations with straight-line distance |
 | `stations export -o stations.geojson` | Export live stations as GeoJSON (for QGIS etc.) |
 | `stations record --interval 60` | Record GBFS snapshots over time (feeds `capacity`) |
+| `stations import-history snapshots:station_status` | Import community GBFS snapshot archives into the history store |
+| `stations import-history parquet:snapshots.parquet` | …from the daily parquet release (needs `.[history]`) |
 | `ridership download <year>` | Download historical trip data for a year (2014–2026) |
 | `ridership summary <year>` | Summarise trips for a year (all quarters/months in the archive) |
 | `ridership summary <year> --sample 5000` | Read a capped sample spread evenly across the year's files |
@@ -333,8 +336,67 @@ It polls GBFS on the interval and writes compact hourly aggregates to
 `samples`, `full`, `empty`, `offline` counts plus sums of bikes / docks /
 e-bikes per station-hour). `capacity` picks the files up automatically and adds
 **Full%** / **Empty%** columns, blending observed saturation into the score
-once a station has at least 120 recorded snapshots. History cannot be
-backfilled — it only accrues from when the recorder starts.
+once a station has at least 120 recorded snapshots. Locally recorded hours are
+the highest-priority source and are never overwritten by imports.
+
+### Importing historical snapshots (community archives)
+
+The City does not publish dock-availability history, but community archives of
+the GBFS `station_status` feed exist. `stations import-history` converts them
+into the same hourly files, so `capacity` can use years of observed full/empty
+percentages immediately:
+
+```bash
+# Daily-refreshed parquet (2024-04-10 → now; ~12-min then ~1-min cadence)
+pip install -e ".[history]"          # DuckDB — only needed for parquet
+python3 -m bikesharetorontobot stations import-history \
+    parquet:toronto_bikeshare_snapshots.parquet
+
+# Raw GBFS snapshots every ~5 min since 2024-06-24 (stdlib only, no extra)
+python3 -m bikesharetorontobot stations import-history \
+    snapshots:toronto-bikeshare-data/station_status
+
+# Your own CSV / JSONL: ts, station_id, bikes, docks [, ebike, installed, renting]
+python3 -m bikesharetorontobot stations import-history csv:observations.csv --since 2025-01-01
+
+python3 -m bikesharetorontobot capacity 2026   # Full% / Empty% now populated
+```
+
+Sources are `kind:path` — `parquet:`, `snapshots:` (a directory of
+`<unix_ts>.tar.xz` files), `csv:` or `jsonl:`. Options: `--since` / `--until`
+(Toronto-local dates, inclusive), `--out DIR`, `--force` (refresh hours owned
+by the same source), `--dry-run`. Timestamps are converted from UTC to Toronto
+local hours; naive timestamps are treated as UTC. Unix seconds or ISO-8601 are
+accepted, and a handful of GBFS column names (`num_bikes_available`,
+`is_installed`, …) are aliased to the generic ones.
+
+One source owns each (day, hour) bucket — sources are never mixed inside an
+hour, and the highest-ranked wins:
+
+| Rank | Source | Origin |
+|---|---|---|
+| 100 | `record` | local `stations record` (never overwritten) |
+| 90 | `parquet:live` | parquet rows from ~1-min polls (since 2026-09-29) |
+| 80 | `snapshots` | `.tar.xz` GBFS snapshots (~5 min) |
+| 70 | `parquet:history` | parquet rows from the Max Halford archive (~12 min) |
+| 60 | `parquet:live_citybikes` | CityBikes mirror rows in the parquet |
+| 50 | `generic` | `csv:` / `jsonl:` imports |
+
+Known public archives (unofficial — expect gaps and cadence changes; the
+underlying GBFS data is OGL-Toronto):
+
+- **Parquet release** — `ThatRandomUser23/toronto-bikeshare-data` GitHub
+  release `data-latest`: `toronto_bikeshare_snapshots.parquet` (~260M rows,
+  2024-04-10 → present, refreshed daily; history from Max Halford's archive,
+  then live polls).
+- **`.tar.xz` snapshots** — `siefkenj/toronto-bikeshare-data`: raw GBFS
+  `station_status` every ~5 min since 2024-06-24 (`station_status/` directory,
+  ~1 GB; read with the standard library only).
+- **Upstream git-scrape** — `MaxHalford/bike-sharing-history`
+  (`city/toronto` branch).
+- **Wayback Machine** — ~15 captures of `station_information` (2017 → 2026)
+  give a capacity timeline (200 stations / 3,513 docks in 2017 → 1,015 /
+  19,261 in 2026-03).
 
 Notes:
 
@@ -406,7 +468,8 @@ bikesharetorontobot/
 │   ├── test_colours.py         # Marker colour thresholds
 │   ├── test_config.py          # URLs, paths, timeouts, cache, year→file map
 │   ├── test_geo_service.py     # Distances, nearest stations, OD flows, GeoJSON
-│   ├── test_history_service.py # Snapshot recorder + saturation reader
+│   ├── test_history_service.py # Snapshot recorder, saturation reader, writer
+│   ├── test_import_service.py  # Importers: parquet, .tar.xz, CSV/JSONL, precedence
 │   ├── test_main.py            # `python -m` entry point + console script
 │   ├── test_map_viz.py         # Map payload / colour wiring / escaping
 │   ├── test_network.py         # Live-data contract tests (`-m network`)
@@ -437,7 +500,8 @@ bikesharetorontobot/
     ├── services/
     │   ├── capacity_service.py # Capacity-need metrics, scoring, history blend
     │   ├── geo_service.py      # Distances, nearest stations, OD flows, GeoJSON
-    │   ├── history_service.py  # Snapshot recorder + saturation reader
+    │   ├── history_service.py  # Snapshot recorder, saturation reader, writer
+    │   ├── import_service.py   # Import community archives (parquet/.tar.xz/CSV)
     │   ├── station_service.py  # Station logic — fetch, merge, cache, search
     │   └── trip_service.py     # Trip logic — stream, parse, summarise
     ├── cli/
@@ -488,6 +552,7 @@ file downloads, since these need no orchestration.
 | `openpyxl` | >= 3.1.0 | Read the 2016 XLSX ridership workbook |
 | `tzdata` (Windows only) | latest | System time-zone data for `America/Toronto` timestamps |
 | `pyngrok` (extra) | >= 8.0.0 | Public tunnel for remote map access (`.[tunnel]`) |
+| `duckdb` (extra) | >= 1.4, < 2 | Parquet import for `stations import-history` (`.[history]`) |
 
 The map is generated as standalone HTML with **Leaflet** loaded from a CDN —
 no Python mapping library is required. The map prints `America/Toronto`

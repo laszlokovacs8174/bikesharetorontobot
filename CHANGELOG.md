@@ -4,6 +4,34 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] — 2026-12-21
+
+### Added
+
+- **Historical snapshot import.** `stations import-history SOURCE ...`
+  converts community GBFS availability archives into the local hourly history
+  store, so `capacity` gets real observed Full%/Empty% percentages from
+  2024-04 onward without waiting for `stations record` to accumulate:
+  - `snapshots:<dir>` — `<unix_ts>.tar.xz` GBFS `station_status` snapshots
+    (standard library only; ~5-minute cadence archives);
+  - `parquet:<file>` — station-snapshot parquet aggregated inside DuckDB
+    (optional `.[history]` extra: `duckdb>=1.4,<2`);
+  - `csv:<file>` / `jsonl:<file>` — generic observations
+    (`ts, station_id, bikes, docks [, ebike, installed, renting]`, GBFS
+    column-name aliases accepted).
+  - Options: `--since`/`--until` (Toronto-local dates), `--out`, `--force`
+    (refresh hours owned by the same source), `--dry-run`.
+  - One owning source per (day, hour): imports merge through the new
+    `HistoryWriter` with source precedence (`record` > `parquet:live` >
+    `snapshots` > `parquet:history` > `parquet:live_citybikes` > `generic`),
+    so locally recorded hours are never overwritten and sources are not mixed
+    within an hour.
+- Day files now record an optional `sources` map (hour → owning source).
+  Older files without it keep working and treat existing hours as `record`.
+- New public API: `import_sources()`; `HistoryWriter`, `source_rank()` and
+  `SOURCE_RANKS` in `history_service`. New `[history]` extra (with `duckdb`
+  also added to `[dev]` so CI exercises the parquet path).
+
 ## [1.3.0] — 2026-12-21
 
 ### Added

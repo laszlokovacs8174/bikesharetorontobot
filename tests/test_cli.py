@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import date, datetime
 
 import pytest
 import requests
@@ -557,6 +557,103 @@ class TestStationsRecordCommand:
     def test_bad_interval_exits_2(self, capsys) -> None:
         assert cli.main(["stations", "record", "--interval", "1"]) == 2
         assert "--interval must be at least 5 seconds" in capsys.readouterr().out
+
+
+class TestStationsImportHistoryCommand:
+    """``stations import-history`` — external archive importer."""
+
+    def test_flags_parse(self) -> None:
+        args = cli.build_parser().parse_args([
+            "stations", "import-history",
+            "snapshots:/tmp/station_status", "csv:/tmp/obs.csv",
+            "--since", "2026-01-01", "--until", "2026-02-01",
+            "--out", "/tmp/history", "--force", "--dry-run",
+        ])
+        assert args.stations_command == "import-history"
+        assert args.sources == ["snapshots:/tmp/station_status", "csv:/tmp/obs.csv"]
+        assert args.since == "2026-01-01"
+        assert args.until == "2026-02-01"
+        assert args.out == "/tmp/history"
+        assert args.force is True
+        assert args.dry_run is True
+
+    def test_dispatch_and_output(self, monkeypatch, capsys) -> None:
+        import bikesharetorontobot.cli.stations_cli as stations_cli
+        from bikesharetorontobot.services.import_service import ImportStats
+
+        captured = {}
+
+        def fake_import_sources(sources, **kwargs):
+            captured["sources"] = sources
+            captured.update(kwargs)
+            return [
+                ImportStats(
+                    source="csv:/tmp/obs.csv",
+                    kind="csv",
+                    observations=120,
+                    skipped_rows=2,
+                    accepted_hours=3,
+                    skipped_hours=1,
+                    first_date=date(2026, 1, 5),
+                    last_date=date(2026, 1, 6),
+                )
+            ]
+
+        monkeypatch.setattr(stations_cli, "import_sources", fake_import_sources)
+
+        assert cli.main([
+            "stations", "import-history", "csv:/tmp/obs.csv",
+            "--since", "2026-01-05", "--out", "/tmp/history",
+        ]) == 0
+        assert captured["sources"] == ["csv:/tmp/obs.csv"]
+        assert captured["since"] == date(2026, 1, 5)
+        assert captured["until"] is None
+        assert captured["out_dir"] == "/tmp/history"
+        assert captured["force"] is False
+        assert captured["dry_run"] is False
+        out = capsys.readouterr().out
+        assert "120 observations" in out
+        assert "3 hour(s) accepted" in out
+        assert "2026-01-05 → 2026-01-06" in out
+        assert "Stored 3 hour(s) from 1 source(s)" in out
+
+    def test_dry_run_message(self, monkeypatch, capsys) -> None:
+        import bikesharetorontobot.cli.stations_cli as stations_cli
+        from bikesharetorontobot.services.import_service import ImportStats
+
+        monkeypatch.setattr(
+            stations_cli,
+            "import_sources",
+            lambda sources, **kwargs: [
+                ImportStats(source="csv:/tmp/obs.csv", kind="csv", accepted_hours=2)
+            ],
+        )
+        assert cli.main([
+            "stations", "import-history", "csv:/tmp/obs.csv", "--dry-run",
+        ]) == 0
+        out = capsys.readouterr().out
+        assert "Would store 2 hour(s)" in out
+        assert "Dry run" in out
+
+    def test_bad_date_exits_2(self, capsys) -> None:
+        assert cli.main([
+            "stations", "import-history", "csv:/tmp/obs.csv", "--since", "nope",
+        ]) == 2
+        assert "ISO date" in capsys.readouterr().out
+
+    def test_missing_duckdb_exits_2(self, monkeypatch, capsys) -> None:
+        import bikesharetorontobot.cli.stations_cli as stations_cli
+
+        def boom(sources, **kwargs):
+            raise RuntimeError(
+                "Parquet import needs the optional DuckDB dependency."
+            )
+
+        monkeypatch.setattr(stations_cli, "import_sources", boom)
+        assert cli.main([
+            "stations", "import-history", "parquet:/tmp/snapshots.parquet",
+        ]) == 2
+        assert "[ERROR] Parquet import needs" in capsys.readouterr().out
 
 
 def test_help_lists_capacity_command(capsys) -> None:

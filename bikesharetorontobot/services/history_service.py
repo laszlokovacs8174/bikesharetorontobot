@@ -13,7 +13,14 @@ Storage layout
 ``<out_dir>/YYYY-MM-DD.json.gz``::
 
     {"2026-12-21": {"14": {"7000": [samples, full, empty, offline,
-                                    sum_bikes, sum_docks, sum_ebikes]}}}
+                                    sum_bikes, sum_docks, sum_ebikes]},
+                    "sources": {"14": "record"}}}
+
+The optional ``"sources"`` map records which source owns each hour bucket
+(``record``, ``snapshots``, ``parquet:live``, …; see :data:`SOURCE_RANKS`).
+Imported archives merge through :class:`HistoryWriter`, which keeps the
+highest-precedence source per hour and never lets an import overwrite locally
+recorded hours.
 
 Bucket fields are ``samples`` (polls in the hour), ``full`` (online and no
 free docks), ``empty`` (online and no bikes), ``offline`` (not installed or
@@ -28,7 +35,7 @@ import gzip
 import json
 import os
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone, tzinfo
 from pathlib import Path
@@ -49,6 +56,30 @@ StationCollection = Union[Mapping[str, Station], Iterable[Station]]
 # Indices into the per-station bucket list stored in the day files.
 SAMPLES, FULL, EMPTY, OFFLINE, SUM_BIKES, SUM_DOCKS, SUM_EBIKES = range(7)
 BUCKET_LENGTH = 7
+
+# Key in a day payload holding the per-hour owning source (e.g. {"14": "record"}).
+SOURCES_KEY = "sources"
+
+# One source owns each (day, hour) bucket; higher ranks win merges.
+SOURCE_RANKS: dict[str, int] = {
+    "record": 100,
+    "parquet:live": 90,
+    "snapshots": 80,
+    "parquet:history": 70,
+    "parquet:live_citybikes": 60,
+    "generic": 50,
+}
+DEFAULT_SOURCE_RANK = 40
+
+
+def source_rank(source: str) -> int:
+    """Precedence of a source tag (higher wins); unknown tags get the default."""
+    return SOURCE_RANKS.get(source, DEFAULT_SOURCE_RANK)
+
+
+def to_local(when: datetime) -> datetime:
+    """Convert an aware UTC datetime (or naive local) to Toronto local time."""
+    return _local(when)
 
 
 def _iter_stations(stations: StationCollection) -> Iterable[Station]:
@@ -137,6 +168,118 @@ def _read_day_file(path: Path) -> Optional[dict]:
     return data if isinstance(data, dict) else None
 
 
+class HistoryWriter:
+    """
+    Merge hour buckets into day files, with one owning source per hour.
+
+    Each ``(day, hour)`` slot stores a single source's aggregate. A new bucket
+    is accepted when the slot is empty, when its source outranks the stored
+    one (see :data:`SOURCE_RANKS`), or — with ``force=True`` — when it ties it.
+    Day files are read lazily and written once per :meth:`flush`, and only
+    days that actually changed are rewritten.
+    """
+
+    def __init__(
+        self,
+        out_dir: Optional[Union[str, Path]] = None,
+        *,
+        force: bool = False,
+        dry_run: bool = False,
+    ) -> None:
+        self.out_dir = Path(out_dir) if out_dir is not None else STATION_HISTORY_DIR
+        self.force = force
+        self.dry_run = dry_run
+        self.accepted_hours = 0
+        self.skipped_hours = 0
+        self._loaded: dict[date, dict] = {}
+        self._dirty: set[date] = set()
+
+    def _day_path(self, day: date) -> Path:
+        return self.out_dir / f"{day.isoformat()}.json.gz"
+
+    def _day_payload(self, day: date) -> dict:
+        payload = self._loaded.get(day)
+        if payload is None:
+            payload = {}
+            path = self._day_path(day)
+            if path.exists():
+                existing = _read_day_file(path)
+                if existing is not None:
+                    loaded = existing.get(day.isoformat())
+                    if isinstance(loaded, dict):
+                        payload = loaded
+            self._loaded[day] = payload
+        return payload
+
+    def add_hour(
+        self,
+        day: date,
+        hour: int,
+        bucket: Mapping[str, Sequence[int]],
+        source: str,
+    ) -> bool:
+        """
+        Merge one hour bucket if its source wins the precedence check.
+
+        Returns True when the bucket was stored, False when a higher-priority
+        (or, unless ``force``, equal-priority) bucket already covers the hour.
+        """
+        payload = self._day_payload(day)
+        key = f"{hour:02d}"
+        sources = payload.get(SOURCES_KEY)
+        if not isinstance(sources, dict):
+            sources = {}
+        if key in payload:
+            existing_source = sources.get(key)
+            if existing_source is None:
+                # Written before sources were tracked: it came from the recorder.
+                existing_source = "record"
+            new_rank = source_rank(source)
+            existing_rank = source_rank(str(existing_source))
+            if new_rank < existing_rank or (
+                new_rank == existing_rank and not self.force
+            ):
+                self.skipped_hours += 1
+                return False
+        payload[key] = {str(sid): list(values) for sid, values in bucket.items()}
+        sources[key] = source
+        payload[SOURCES_KEY] = sources
+        self._dirty.add(day)
+        self.accepted_hours += 1
+        return True
+
+    def _write_day(self, day: date) -> str:
+        payload = self._loaded[day]
+        path = self._day_path(day)
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+        tmp_path = path.with_suffix(path.suffix + ".tmp")
+        with gzip.open(tmp_path, "wt", encoding="utf-8") as fh:
+            json.dump({day.isoformat(): payload}, fh, separators=(",", ":"))
+        os.replace(tmp_path, path)
+        self._dirty.discard(day)
+        return str(path)
+
+    def flush_day(self, day: date) -> Optional[str]:
+        """Write one day's changes (if any) and drop it from memory."""
+        path: Optional[str] = None
+        if day in self._dirty and not self.dry_run:
+            path = self._write_day(day)
+        else:
+            self._dirty.discard(day)
+        self._loaded.pop(day, None)
+        return path
+
+    def flush(self) -> list[str]:
+        """Write every changed day file and return the paths written."""
+        written: list[str] = []
+        if not self.dry_run:
+            for day in sorted(self._dirty):
+                written.append(self._write_day(day))
+        self._dirty.clear()
+        self._loaded.clear()
+        return written
+
+
 class SnapshotRecorder:
     """
     Aggregate station snapshots into hourly buckets and persist them per day.
@@ -210,34 +353,12 @@ class SnapshotRecorder:
             if include_current or key < current_hour
         ]
 
-        by_day: dict[date, dict[str, dict[str, list[int]]]] = {}
+        writer = HistoryWriter(self.out_dir, force=True)
         for key in sorted(ready):
             day, hour = key
             bucket = self._buckets.pop(key)
-            by_day.setdefault(day, {})[f"{hour:02d}"] = {
-                sid: list(values) for sid, values in bucket.items()
-            }
-
-        written: list[str] = []
-        for day, hours_payload in sorted(by_day.items()):
-            path = self.out_dir / f"{day.isoformat()}.json.gz"
-            day_payload: dict = {}
-            if path.exists():
-                existing = _read_day_file(path)
-                if existing is not None:
-                    loaded = existing.get(day.isoformat())
-                    if isinstance(loaded, dict):
-                        day_payload = loaded
-            day_payload.update(hours_payload)
-            payload = {day.isoformat(): day_payload}
-
-            self.out_dir.mkdir(parents=True, exist_ok=True)
-            tmp_path = path.with_suffix(path.suffix + ".tmp")
-            with gzip.open(tmp_path, "wt", encoding="utf-8") as fh:
-                json.dump(payload, fh, separators=(",", ":"))
-            os.replace(tmp_path, path)
-            written.append(str(path))
-        return written
+            writer.add_hour(day, hour, bucket, "record")
+        return writer.flush()
 
 
 def load_history(
@@ -287,8 +408,8 @@ def load_history(
         if summary.last_date is None or day > summary.last_date:
             summary.last_date = day
 
-        for hour_bucket in day_payload.values():
-            if not isinstance(hour_bucket, dict):
+        for key, hour_bucket in day_payload.items():
+            if key == SOURCES_KEY or not isinstance(hour_bucket, dict):
                 continue
             for station_id, values in hour_bucket.items():
                 if not isinstance(values, list) or len(values) < 6:

@@ -9,12 +9,14 @@ Usage
     python3 -m bikesharetorontobot stations near --lat 43.6453 --lon -79.3806
     python3 -m bikesharetorontobot stations export -o stations.geojson
     python3 -m bikesharetorontobot stations record --interval 60
+    python3 -m bikesharetorontobot stations import-history snapshots:station_status
 """
 
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from typing import Optional
 
 from .._config import DATA_DIR
 from ..formatting import pretty_print_station
@@ -24,6 +26,7 @@ from ..services.geo_service import (
     write_geojson,
 )
 from ..services.history_service import record_station_history
+from ..services.import_service import import_sources
 from ..services.station_service import (
     fetch_all_stations,
     find_station,
@@ -100,6 +103,53 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         help="Output directory (default: data/station_history)",
     )
 
+    import_history = commands.add_parser(
+        "import-history",
+        help="Import external station-availability archives into the history store",
+        description=(
+            "Convert community GBFS snapshot archives into the local hourly "
+            "history format used by `capacity`. Sources are kind:path — "
+            "parquet:<file>, snapshots:<dir>, csv:<file>, jsonl:<file> — "
+            "merged with one owning source per hour (highest precedence wins; "
+            "locally recorded hours are never overwritten)."
+        ),
+    )
+    import_history.add_argument(
+        "sources",
+        nargs="+",
+        metavar="SOURCE",
+        help="One or more kind:path specs, e.g. snapshots:station_status "
+        "or parquet:toronto_bikeshare_snapshots.parquet",
+    )
+    import_history.add_argument(
+        "-o",
+        "--out",
+        default=None,
+        help="History directory (default: data/station_history)",
+    )
+    import_history.add_argument(
+        "--since",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="Import observations from this Toronto-local date (inclusive)",
+    )
+    import_history.add_argument(
+        "--until",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="Import observations up to this Toronto-local date (inclusive)",
+    )
+    import_history.add_argument(
+        "--force",
+        action="store_true",
+        help="Refresh hours that already belong to the same source",
+    )
+    import_history.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Parse and report coverage without writing anything",
+    )
+
     parser.set_defaults(func=run)
     return parser
 
@@ -143,6 +193,9 @@ def run(args: argparse.Namespace) -> int:
             raise ValueError("--interval must be at least 5 seconds")
         record_station_history(interval_seconds=args.interval, out_dir=args.out)
         return 0
+
+    if args.stations_command == "import-history":
+        return _run_import_history(args)
 
     stations = fetch_all_stations()
     station_obj = get_station(stations, args.station_id)
@@ -203,4 +256,60 @@ def _run_export(args: argparse.Namespace) -> int:
 
     written = write_geojson(collection, output_path)
     print(f"[INFO] Wrote {len(collection['features'])} stations → {written}")
+    return 0
+
+
+def _parse_iso_date(value: Optional[str], flag: str) -> Optional[date]:
+    """Parse a ``YYYY-MM-DD`` CLI value, raising ValueError on bad input."""
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError(
+            f"{flag} must be an ISO date (YYYY-MM-DD), got {value!r}"
+        ) from exc
+
+
+def _run_import_history(args: argparse.Namespace) -> int:
+    """Import external availability archives into the history store."""
+    since = _parse_iso_date(args.since, "--since")
+    until = _parse_iso_date(args.until, "--until")
+    try:
+        results = import_sources(
+            args.sources,
+            out_dir=args.out,
+            since=since,
+            until=until,
+            force=args.force,
+            dry_run=args.dry_run,
+        )
+    except RuntimeError as exc:
+        print(f"[ERROR] {exc}")
+        return 2
+
+    total_accepted = 0
+    total_skipped = 0
+    for stats in results:
+        total_accepted += stats.accepted_hours
+        total_skipped += stats.skipped_hours
+        window = ""
+        if stats.first_date and stats.last_date:
+            window = (
+                f"  ({stats.first_date.isoformat()} → "
+                f"{stats.last_date.isoformat()})"
+            )
+        print(
+            f"[INFO] {stats.source}: {stats.observations:,} observations, "
+            f"{stats.accepted_hours:,} hour(s) accepted, "
+            f"{stats.skipped_hours:,} skipped by precedence, "
+            f"{stats.skipped_rows:,} unusable row(s){window}"
+        )
+    verb = "Would store" if args.dry_run else "Stored"
+    print(
+        f"[INFO] {verb} {total_accepted:,} hour(s) from {len(results)} source(s); "
+        f"{total_skipped:,} hour(s) already covered by a higher-precedence source"
+    )
+    if args.dry_run:
+        print("[INFO] Dry run — nothing written.")
     return 0

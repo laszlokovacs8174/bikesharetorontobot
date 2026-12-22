@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bikesharetorontobot"
-version = "1.3.0"
+version = "1.4.0"
 description = "A Python toolbox for monitoring, analysing, and visualising Bike Share Toronto data"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -39,6 +39,12 @@ dev = [
     "pytest-mock>=3.0",
     "ruff>=0.6",
     "mypy>=1.10",
+    # Optional history importer (parquet) — also exercises the import tests.
+    "duckdb>=1.4,<2",
+]
+history = [
+    # Parquet import for `stations import-history` (wheels for Python 3.9–3.14).
+    "duckdb>=1.4,<2",
 ]
 tunnel = [
     "pyngrok>=8.0.0",
